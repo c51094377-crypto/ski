@@ -1,0 +1,2544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ski Resort Life — First-Person 3D Alpine Resort Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Inter', sans-serif; background: #0b1320; color: #f1f5f9;
+    }
+    #game-canvas {
+      display: block; width: 100%; height: 100%; position: fixed; inset: 0; z-index: 1;
+    }
+    .glass-panel {
+      background: rgba(12, 20, 34, 0.84);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .glass-soft {
+      background: rgba(15, 23, 42, 0.68);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.6); border-radius: 9999px; }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- FIRST-PERSON RETICLE & SCOPE OVERLAY -->
+  <div id="reticle" class="fixed inset-0 pointer-events-none z-10 flex items-center justify-center">
+    <div id="crosshair-dot" class="w-1.5 h-1.5 rounded-full bg-white/90 shadow-[0_0_6px_rgba(0,0,0,0.9)]"></div>
+    <div id="scope-ring" class="hidden w-72 h-72 rounded-full border-2 border-sky-300/80 relative flex items-center justify-center shadow-[0_0_0_9999px_rgba(4,9,18,0.72)]">
+      <div class="w-full h-[1px] bg-sky-300/40 absolute"></div>
+      <div class="h-full w-[1px] bg-sky-300/40 absolute"></div>
+      <div class="w-2.5 h-2.5 rounded-full border border-rose-400"></div>
+      <div id="scope-wind" class="absolute -bottom-8 text-xs mono bg-slate-900/90 px-2.5 py-1 rounded-full text-sky-300 border border-sky-500/30">WIND: 0.0 m/s</div>
+    </div>
+  </div>
+
+  <!-- TOP HUD BAR -->
+  <div id="hud-top" class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Resort Status -->
+    <div class="glass-soft rounded-xl px-3.5 py-2 flex items-center gap-4 text-xs pointer-events-auto">
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Resort Funds</div>
+        <div id="hud-money" class="text-sm font-bold text-emerald-400 mono">¥12,500,000</div>
+      </div>
+      <div class="h-6 w-[1px] bg-slate-700"></div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Guests / Staff</div>
+        <div id="hud-guests" class="text-sm font-semibold text-sky-300 mono">24 / 8</div>
+      </div>
+      <div class="h-6 w-[1px] bg-slate-700"></div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Time & Weather</div>
+        <div id="hud-weather" class="text-xs font-semibold text-amber-200">09:30 • Clear (-4°C)</div>
+      </div>
+      <div class="h-6 w-[1px] bg-slate-700 hidden sm:block"></div>
+      <div class="hidden sm:block">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Snow Condition</div>
+        <div id="hud-snow" class="text-xs font-semibold text-cyan-200">Powder • 145cm</div>
+      </div>
+    </div>
+
+    <!-- Quick Action Buttons -->
+    <div class="flex items-center gap-1.5 pointer-events-auto">
+      <button onclick="UI.toggleTablet('economy')" class="glass-soft hover:bg-slate-800/90 text-xs font-semibold px-3 py-2 rounded-xl transition flex items-center gap-1.5">
+        <span>📊</span><span class="hidden md:inline">Resort Tablet</span><span class="text-[10px] text-slate-400">[TAB]</span>
+      </button>
+      <button onclick="UI.toggleTablet('build')" class="glass-soft hover:bg-slate-800/90 text-xs font-semibold px-3 py-2 rounded-xl transition flex items-center gap-1.5">
+        <span>🏗️</span><span class="hidden md:inline">Build & Terrain</span><span class="text-[10px] text-slate-400">[B]</span>
+      </button>
+      <button onclick="UI.toggleTablet('biathlon')" class="glass-soft hover:bg-slate-800/90 text-xs font-semibold px-3 py-2 rounded-xl transition flex items-center gap-1.5">
+        <span>🎯</span><span class="hidden md:inline">Biathlon</span>
+      </button>
+      <button onclick="UI.toggleTablet('system')" class="glass-soft hover:bg-slate-800/90 text-xs font-semibold px-3 py-2 rounded-xl transition flex items-center gap-1.5">
+        <span>💾</span><span class="hidden md:inline">Save / Info</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ACTIVE BUILD / TERRAFORM FLOATING TOOLBAR -->
+  <div id="build-bar" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
+    <span id="build-mode-label" class="font-bold text-amber-300 uppercase tracking-wide">BUILD MODE</span>
+    <span id="build-selected-name" class="text-slate-200 font-medium">Hotel</span>
+    <div class="h-4 w-[1px] bg-slate-600"></div>
+    <span class="text-slate-300">[LMB] Apply/Place</span>
+    <span class="text-slate-300">[R] Rotate</span>
+    <span class="text-slate-300">[Q/E] Height/Radius</span>
+    <button onclick="ConstructionSystem.exitMode()" class="bg-rose-600/80 hover:bg-rose-500 text-white px-2.5 py-1 rounded-lg font-semibold">Exit [ESC]</button>
+  </div>
+
+  <!-- INTERACTION PROMPT -->
+  <div id="interact-prompt" class="hidden fixed bottom-28 left-1/2 -translate-x-1/2 z-20 glass-panel px-4 py-2 rounded-full text-xs font-semibold text-amber-200 border border-amber-400/40 shadow-lg">
+    Press [F] to Interact
+  </div>
+
+  <!-- TOAST NOTIFICATION BANNER -->
+  <div id="toast-container" class="fixed top-20 right-3 z-40 flex flex-col gap-2 pointer-events-none max-w-xs"></div>
+
+  <!-- BOTTOM FIRST-PERSON TELEMETRY & GEAR BAR -->
+  <div id="hud-bottom" class="fixed bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2 pointer-events-none">
+    <!-- Left Telemetry -->
+    <div class="glass-soft rounded-xl px-3.5 py-2 flex items-center gap-3 text-xs pointer-events-auto">
+      <div>
+        <div class="text-[10px] uppercase text-slate-400">Mode</div>
+        <div id="hud-stance" class="font-bold text-sky-300">WALKING</div>
+      </div>
+      <div class="h-6 w-[1px] bg-slate-700"></div>
+      <div>
+        <div class="text-[10px] uppercase text-slate-400">Speed</div>
+        <div id="hud-speed" class="font-bold mono text-white">0.0 km/h</div>
+      </div>
+      <div class="h-6 w-[1px] bg-slate-700"></div>
+      <div>
+        <div class="text-[10px] uppercase text-slate-400">Elev / Slope</div>
+        <div id="hud-elev" class="mono text-slate-200">1240m • 4°</div>
+      </div>
+      <div class="h-6 w-[1px] bg-slate-700 hidden sm:block"></div>
+      <div class="hidden sm:block">
+        <div class="text-[10px] uppercase text-slate-400">Stamina / Trick</div>
+        <div id="hud-trick" class="mono text-amber-300">100% • 0 pts</div>
+      </div>
+    </div>
+
+    <!-- Center Equipment Quick Switch -->
+    <div class="glass-soft rounded-xl p-1.5 flex items-center gap-1 pointer-events-auto text-xs">
+      <button id="gear-walk" onclick="SkiBoardSystem.setStance('walk')" class="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white font-semibold transition">[1] Boots</button>
+      <button id="gear-ski" onclick="SkiBoardSystem.setStance('ski')" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-700 text-slate-300 font-semibold transition">[2] Skis</button>
+      <button id="gear-board" onclick="SkiBoardSystem.setStance('board')" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-700 text-slate-300 font-semibold transition">[3] Snowboard</button>
+      <button id="gear-climb" onclick="MountaineeringSystem.toggleClimbGear()" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-700 text-slate-300 font-semibold transition">[4] Climb Gear</button>
+      <button id="gear-rifle" onclick="BiathlonSystem.toggleRifle()" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-700 text-slate-300 font-semibold transition">[5] Biathlon Rifle</button>
+    </div>
+
+    <!-- Right Controls Hint -->
+    <div class="glass-soft rounded-xl px-3 py-2 text-[11px] text-slate-300 hidden lg:block">
+      <div><span class="text-white font-semibold">Click Canvas</span>: First-Person Look • <span class="text-white font-semibold">WASD</span>: Move/Carve • <span class="text-white font-semibold">Space</span>: Jump/Trick</div>
+      <div><span class="text-white font-semibold">Shift</span>: Tuck/Sprint • <span class="text-white font-semibold">F</span>: Ride Lift/Vehicle/Climb • <span class="text-white font-semibold">RMB</span>: Aim/Edge</div>
+    </div>
+  </div>
+
+  <!-- START / LOCK OVERLAY -->
+  <div id="start-overlay" class="fixed inset-0 z-30 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel rounded-3xl max-w-xl w-full p-6 sm:p-8 text-center border border-sky-400/30">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/20 text-sky-300 text-xs font-semibold mb-3">
+        🏔️ FIRST-PERSON ALPINE RESORT & MOUNTAIN LIFE SIMULATOR
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-white mb-2">Ski Resort Life</h1>
+      <p class="text-sm text-slate-300 mb-6 leading-relaxed">
+        Sculpt the mountain, build hotels & lifts, groom slopes in a first-person Snowcat, shred powder on skis or snowboard, scale alpine cliffs, and compete at the Biathlon stadium.
+      </p>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left text-xs mb-6">
+        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-700/60">
+          <div class="font-bold text-sky-300">⛷️ Ski & Board</div>
+          <div class="text-slate-400 mt-0.5">Keys [1-3], Carving, Jumps & Park Rails</div>
+        </div>
+        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-700/60">
+          <div class="font-bold text-amber-300">🚡 Lifts & Vehicles</div>
+          <div class="text-slate-400 mt-0.5">[F] Board Chairlift, Gondola, Snowcat</div>
+        </div>
+        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-700/60">
+          <div class="font-bold text-emerald-300">🏗️ Build & Sculpt</div>
+          <div class="text-slate-400 mt-0.5">[B] Facilities & Real-Time Terrain</div>
+        </div>
+        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-700/60">
+          <div class="font-bold text-rose-300">🧗 Climb & Biathlon</div>
+          <div class="text-slate-400 mt-0.5">Cliff Ropes & 5-Target Rifle Range</div>
+        </div>
+      </div>
+      <button id="enter-world-btn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-bold text-base shadow-lg shadow-sky-500/25 transition">
+        Step Onto the Snow (First-Person)
+      </button>
+    </div>
+  </div>
+
+  <!-- MANAGEMENT TABLET MODAL (TAB / B) -->
+  <div id="tablet-modal" class="hidden fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+    <div class="glass-panel rounded-3xl w-full max-w-5xl h-[86vh] flex flex-col overflow-hidden border border-slate-600/50">
+      <!-- Tablet Header -->
+      <div class="px-5 py-3.5 border-b border-slate-700/70 flex flex-wrap items-center justify-between gap-2 bg-slate-900/80">
+        <div class="flex items-center gap-2.5">
+          <span class="text-lg">🏔️</span>
+          <div>
+            <h2 class="text-sm font-bold text-white">Alpine Resort Management & Field Tablet</h2>
+            <p class="text-[11px] text-slate-400">Integrated WorldState Control • Live Simulation Active</p>
+          </div>
+        </div>
+        <button onclick="UI.closeTablet()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200">Resume First-Person [ESC]</button>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="px-4 py-2 bg-slate-900/50 border-b border-slate-800 flex flex-wrap gap-1.5 text-xs">
+        <button data-tab="economy" onclick="UI.switchTab('economy')" class="tab-btn px-3 py-1.5 rounded-xl font-semibold bg-sky-600 text-white">📊 Economy & Facilities</button>
+        <button data-tab="build" onclick="UI.switchTab('build')" class="tab-btn px-3 py-1.5 rounded-xl font-semibold text-slate-300 hover:bg-slate-800">🏗️ Construction & Terrain</button>
+        <button data-tab="lifts" onclick="UI.switchTab('lifts')" class="tab-btn px-3 py-1.5 rounded-xl font-semibold text-slate-300 hover:bg-slate-800">🚡 Lifts, Vehicles & Staff</button>
+        <button data-tab="weather" onclick="UI.switchTab('weather')" class="tab-btn px-3 py-1.5 rounded-xl font-semibold text-slate-300 hover:bg-slate-800">🌨️ Weather & Snow</button>
+        <button data-tab="biathlon" onclick="UI.switchTab('biathlon')" class="tab-btn px-3 py-1.5 rounded-xl font-semibold text-slate-300 hover:bg-slate-800">🎯 Biathlon & Climbing</button>
+        <button data-tab="system" onclick="UI.switchTab('system')" class="tab-btn px-3 py-1.5 rounded-xl font-semibold text-slate-300 hover:bg-slate-800">💾 Save/Load & Architecture</button>
+      </div>
+
+      <!-- Tab Content Container -->
+      <div id="tablet-content" class="flex-1 overflow-y-auto p-5 space-y-5 text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * SKI RESORT LIFE — INTEGRATED ARCHITECTURE & SHARED WORLDSTATE
+     * ============================================================================
+     * 1. Architecture Overview:
+     *    All subsystems operate on a single centralized `WorldState` data model,
+     *    decoupling simulation state from Three.js scene meshes while maintaining
+     *    real-time synchronization.
+     * 2. Subsystems:
+     *    - TerrainSystem: 129x129 continuous heightmap, snowDepth, groomMap, trees.
+     *    - WeatherSystem: Dynamic weather states, temperature, snow accumulation, fog.
+     *    - PhysicsSystem: Gravity, slope normal projection, snow drag, AABB/height collisions.
+     *    - SkiBoardSystem: First-person walking, skiing, snowboarding, carving, jumps/tricks.
+     *    - LiftSystem: Chairlifts & Gondolas with towers, spline cables, carriers, breakdowns.
+     *    - VehicleSystem: First-person Snowcat (real-time snow grooming) & Snowmobile (cargo).
+     *    - MountaineeringSystem: Cliff anchors, belay rope climbing, rappelling, alpine gear.
+     *    - BiathlonSystem: Cross-country loop, 5-target shooting lanes, windage, timer, NPC race.
+     *    - ManagementSystem: Revenue, wages, maintenance, ticket/rental pricing, staff roster.
+     *    - ConstructionSystem: 3D ghost preview, slope check, facility placement & removal.
+     *    - NPCSystem: Autonomous skiers, snowboarders, tourists, and resort staff.
+     *    - SaveLoadSystem: Full JSON serialization to LocalStorage + file export/import.
+     *    - UIManager: Non-intrusive HUD & tabbed Field Tablet.
+     * ============================================================================
+     */
+
+    // ============================================================================
+    // 1. SHARED WORLD DATA MODEL & CC0 ASSET MANIFEST
+    // ============================================================================
+    const ASSET_MANIFEST = [
+      { name: 'AlpineConiferTree', format: 'Procedural Three.js Mesh (GLTF-ready)', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://nature/conifer_tree', usage: 'Mountain forest vegetation & trail borders' },
+      { name: 'AlpineBroadleafTree', format: 'Procedural Three.js Mesh (GLTF-ready)', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://nature/broadleaf_tree', usage: 'Lower valley deciduous trees' },
+      { name: 'GraniteCliffRock', format: 'Procedural Three.js Mesh (GLTF-ready)', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://nature/alpine_rock', usage: 'Mountain crags & climbing walls' },
+      { name: 'ContinuousSnowTerrain', format: 'Procedural Displacement & Vertex-Color BufferGeometry', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://terrain/snow_mountain', usage: 'Dynamic heightmap, powder & groomed corduroy snow' },
+      { name: 'ResortFacilitiesPack', format: 'Procedural Architectural Meshes', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://buildings/resort_pack', usage: 'Hotel, Ryokan, Restaurant, Shop, Rental, Admin, Garage' },
+      { name: 'ChairliftAndGondola', format: 'Procedural Mechanical Spline System', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://transport/aerial_lifts', usage: 'Chairlift towers, quad chairs, gondola cabins' },
+      { name: 'SnowcatAndSnowmobile', format: 'Procedural Cockpit & Chassis Meshes', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://vehicles/snow_fleet', usage: 'Drivable first-person groomer & snowmobile' },
+      { name: 'BiathlonAndClimbingKit', format: 'Procedural Sports & Mountaineering Gear', source: 'In-Engine Procedural Generator', license: 'CC0 / Public Domain Equivalent', url: 'procedural://sports/alpine_gear', usage: 'Biathlon knockdown targets, target rifle, climbing anchors' }
+    ];
+
+    const FACILITY_CATALOG = {
+      hotel:       { name: 'Alpine Grand Hotel',   cost: 3200000, upkeep: 45000, capacity: 40, incomePerGuest: 18000, size: [18, 12, 14], color: 0xd97706, desc: 'Multi-story lodge boosting overnight guest stays and high revenue.' },
+      ryokan:      { name: 'Onsen Snow Ryokan',    cost: 2800000, upkeep: 38000, capacity: 28, incomePerGuest: 22000, size: [16, 7, 15],  color: 0x92400e, desc: 'Traditional hot-spring inn with high satisfaction and premium lodging.' },
+      restaurant:  { name: 'Summit Panorama Dining',cost: 1200000, upkeep: 20000, capacity: 35, incomePerGuest: 3200,  size: [14, 6, 11],  color: 0xb91c1c, desc: 'Serves hot ramen and alpine meals to hungry skiers.' },
+      shop:        { name: 'Mountain Gear Shop',   cost: 850000,  upkeep: 12000, capacity: 20, incomePerGuest: 4500,  size: [10, 5, 9],   color: 0x0284c7, desc: 'Sells goggles, wax, souvenirs, and winter apparel.' },
+      rental:      { name: 'Ski & Board Rental',   cost: 950000,  upkeep: 15000, capacity: 30, incomePerGuest: 5000,  size: [12, 5, 10],  color: 0x0d9488, desc: 'Equips tourists with skis and snowboards.' },
+      parking:     { name: 'Resort Parking Plaza', cost: 600000,  upkeep: 8000,  capacity: 50, incomePerGuest: 1500,  size: [22, 1, 18],  color: 0x475569, desc: 'Increases maximum daily visitor arrival capacity.' },
+      liftStation: { name: 'Chairlift Terminal',   cost: 1800000, upkeep: 25000, capacity: 40, incomePerGuest: 0,     size: [10, 6, 12],  color: 0x2563eb, desc: 'Auxiliary quad-chairlift station terminal.' },
+      gondola:     { name: 'Panoramic Gondola Stn',cost: 3500000, upkeep: 42000, capacity: 60, incomePerGuest: 0,     size: [13, 8, 15],  color: 0xdc2626, desc: 'High-capacity enclosed gondola terminal for summit access.' },
+      admin:       { name: 'Resort Admin HQ',      cost: 1100000, upkeep: 16000, capacity: 15, incomePerGuest: 0,     size: [11, 6, 10],  color: 0x4f46e5, desc: 'Reduces overall facility maintenance costs by 15%.' },
+      garage:      { name: 'Snowcat Maint. Garage',cost: 1400000, upkeep: 18000, capacity: 10, incomePerGuest: 0,     size: [14, 7, 12],  color: 0xea580c, desc: 'Refuels and repairs Snowcats and Snowmobiles.' }
+    };
+
+    const WorldState = {
+      time: 9.5, // 24h clock
+      day: 1,
+      money: 12500000,
+      ticketPrice: 5500,
+      rentalPrice: 4200,
+      dailyRevenue: 0,
+      dailyExpense: 0,
+      satisfaction: 84,
+      weather: {
+        type: 'Clear', // Clear, Overcast, Snowfall, Blizzard, Fog
+        tempC: -4.5,
+        windSpeed: 2.4,
+        windDir: 0.4,
+        snowDepthAvg: 145,
+        snowQuality: 'Powder', // Powder, Packed, Slush, Ice
+        visibility: 420,
+        timer: 0
+      },
+      player: {
+        pos: new THREE.Vector3(0, 0, 88),
+        vel: new THREE.Vector3(0, 0, 0),
+        yaw: Math.PI, // Facing north (-Z, up the mountain)
+        pitch: 0,
+        roll: 0,
+        stance: 'walk', // walk, ski, board
+        grounded: true,
+        stamina: 100,
+        trickScore: 0,
+        currentAirSpin: 0,
+        grabbing: false,
+        ridingLiftId: null,
+        liftProgress: 0,
+        inVehicleId: null,
+        climbingAnchorId: null,
+        climbProgress: 0,
+        rifleEquipped: false,
+        climbGearEquipped: false,
+        ammo: 5,
+        cargoBoxes: 0,
+        inventory: ['Alpine Pass', 'Thermos', 'Avalanche Beacon', 'Climbing Harness', 'Crampons & Ice Axe', 'Biathlon .22 Target Rifle']
+      },
+      facilities: [],
+      trees: [],
+      lifts: [],
+      vehicles: [],
+      staff: [],
+      npcs: [],
+      climbingRoutes: [],
+      biathlon: {
+        activeRun: false,
+        timer: 0,
+        targetsHit: [false, false, false, false, false],
+        bestTime: null,
+        lastScore: 0,
+        npcCompetitionActive: false,
+        npcLeaderTime: 68.4
+      }
+    };
+
+    // ============================================================================
+    // 2. THREE.JS CORE SCENE, RENDERER & LIGHTING
+    // ============================================================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9bc7eb);
+    scene.fog = new THREE.FogExp2(0xc8e1f5, 0.0022);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.15, 950);
+    scene.add(camera);
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x64748b, 0.78);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+    sunLight.position.set(140, 220, 120);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 550;
+    const d = 190;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    // ============================================================================
+    // 3. TERRAIN SYSTEM (Continuous 3D Heightmap, Snow Depth & Grooming Corduroy)
+    // ============================================================================
+    const TerrainSystem = {
+      SIZE: 420,
+      SEGMENTS: 128, // 129x129 grid
+      heights: null,
+      snowDepth: null,
+      groomMap: null,
+      mesh: null,
+      treeGroup: new THREE.Group(),
+
+      init() {
+        const count = (this.SEGMENTS + 1) * (this.SEGMENTS + 1);
+        this.heights = new Float32Array(count);
+        this.snowDepth = new Float32Array(count);
+        this.groomMap = new Float32Array(count);
+        scene.add(this.treeGroup);
+        this.generateDefaultMountain();
+        this.buildMesh();
+        this.populateInitialForest();
+      },
+
+      generateDefaultMountain() {
+        const N = this.SEGMENTS + 1;
+        const half = this.SIZE / 2;
+        for (let gz = 0; gz < N; gz++) {
+          for (let gx = 0; gx < N; gx++) {
+            const x = (gx / this.SEGMENTS) * this.SIZE - half;
+            const z = (gz / this.SEGMENTS) * this.SIZE - half;
+            const idx = gz * N + gx;
+
+            // North (-Z) rises to main alpine summit; South (+Z) is base village valley
+            const northProgress = Math.max(0, Math.min(1, (115 - z) / 290));
+            let h = Math.pow(northProgress, 1.55) * 112;
+
+            // Ridge & bowl shaping
+            const ridge = Math.sin(x * 0.025) * 6.5 * northProgress + Math.cos(z * 0.03) * 3.5;
+            // Carve a wide central ski run bowl
+            const centerBowl = Math.exp(-(x * x) / 2800) * 7.5 * northProgress;
+            // Flatten base resort village plateau around z = 65..125, x = -60..60
+            const villageDist = Math.hypot(x * 0.7, (z - 92));
+            const villageFlatten = Math.exp(-(villageDist * villageDist) / 2600);
+
+            // Biathlon plateau on East side (x = 95..145, z = 30..90)
+            const biathlonDist = Math.hypot((x - 115), (z - 55));
+            const biathlonFlatten = Math.exp(-(biathlonDist * biathlonDist) / 1400);
+
+            // Steep climbing crag on West side (x = -105, z = -35)
+            const cragDist = Math.hypot((x + 102), (z + 30));
+            const cragPeak = Math.exp(-(cragDist * cragDist) / 750) * 36;
+
+            h = h + ridge - centerBowl + cragPeak;
+            h = h * (1 - villageFlatten * 0.85) + 4.0 * villageFlatten;
+            h = h * (1 - biathlonFlatten * 0.88) + 14.0 * biathlonFlatten;
+
+            this.heights[idx] = Math.max(1.5, h);
+            this.snowDepth[idx] = 1.35 + northProgress * 0.85;
+            // Pre-groom main central run & biathlon loop
+            const onMainSlope = Math.abs(x) < 26 && z > -135 && z < 85;
+            const onBiathlonLoop = Math.hypot(x - 115, z - 55) < 34;
+            this.groomMap[idx] = (onMainSlope || onBiathlonLoop) ? 0.92 : 0.12;
+          }
+        }
+      },
+
+      buildMesh() {
+        const geo = new THREE.PlaneGeometry(this.SIZE, this.SIZE, this.SEGMENTS, this.SEGMENTS);
+        geo.rotateX(-Math.PI / 2);
+        const colors = new Float32Array(geo.attributes.position.count * 3);
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        const mat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.72,
+          metalness: 0.04,
+          flatShading: false
+        });
+
+        this.mesh = new THREE.Mesh(geo, mat);
+        this.mesh.receiveShadow = true;
+        this.mesh.castShadow = true;
+        scene.add(this.mesh);
+        this.syncGeometry();
+      },
+
+      syncGeometry() {
+        const pos = this.mesh.geometry.attributes.position;
+        const col = this.mesh.geometry.attributes.color;
+        const N = this.SEGMENTS + 1;
+
+        for (let i = 0; i < pos.count; i++) {
+          const totalH = this.heights[i] + this.snowDepth[i] * 0.25;
+          pos.setY(i, totalH);
+        }
+        this.mesh.geometry.computeVertexNormals();
+        const norm = this.mesh.geometry.attributes.normal;
+
+        for (let i = 0; i < pos.count; i++) {
+          const ny = norm.getY(i);
+          const groom = this.groomMap[i];
+          const snow = this.snowDepth[i];
+          const gx = i % N;
+          const gz = Math.floor(i / N);
+
+          // Steep cliffs expose granite rock; groomed runs show crisp corduroy stripes
+          if (ny < 0.72 || snow < 0.15) {
+            col.setXYZ(i, 0.36, 0.39, 0.44);
+          } else if (groom > 0.55) {
+            const stripe = ((gx + gz) % 2 === 0) ? 0.96 : 0.89;
+            col.setXYZ(i, stripe * 0.93, stripe * 0.97, 1.0);
+          } else {
+            // Fresh natural powder snow
+            col.setXYZ(i, 0.96, 0.98, 1.0);
+          }
+        }
+        pos.needsUpdate = true;
+        col.needsUpdate = true;
+      },
+
+      getHeightAt(x, z) {
+        const half = this.SIZE / 2;
+        const fx = ((x + half) / this.SIZE) * this.SEGMENTS;
+        const fz = ((z + half) / this.SIZE) * this.SEGMENTS;
+        const x0 = Math.max(0, Math.min(this.SEGMENTS - 1, Math.floor(fx)));
+        const z0 = Math.max(0, Math.min(this.SEGMENTS - 1, Math.floor(fz)));
+        const tx = Math.max(0, Math.min(1, fx - x0));
+        const tz = Math.max(0, Math.min(1, fz - z0));
+        const N = this.SEGMENTS + 1;
+
+        const h00 = this.heights[z0 * N + x0] + this.snowDepth[z0 * N + x0] * 0.25;
+        const h10 = this.heights[z0 * N + x0 + 1] + this.snowDepth[z0 * N + x0 + 1] * 0.25;
+        const h01 = this.heights[(z0 + 1) * N + x0] + this.snowDepth[(z0 + 1) * N + x0] * 0.25;
+        const h11 = this.heights[(z0 + 1) * N + x0 + 1] + this.snowDepth[(z0 + 1) * N + x0 + 1] * 0.25;
+
+        const h0 = h00 * (1 - tx) + h10 * tx;
+        const h1 = h01 * (1 - tx) + h11 * tx;
+        return h0 * (1 - tz) + h1 * tz;
+      },
+
+      getSlopeDataAt(x, z) {
+        const eps = 1.2;
+        const hL = this.getHeightAt(x - eps, z);
+        const hR = this.getHeightAt(x + eps, z);
+        const hD = this.getHeightAt(x, z - eps);
+        const hU = this.getHeightAt(x, z + eps);
+        const dx = (hR - hL) / (2 * eps);
+        const dz = (hU - hD) / (2 * eps);
+        const normal = new THREE.Vector3(-dx, 1, -dz).normalize();
+        const angleDeg = Math.acos(Math.max(-1, Math.min(1, normal.y))) * (180 / Math.PI);
+
+        // Grooming & snow lookup
+        const half = this.SIZE / 2;
+        const gx = Math.max(0, Math.min(this.SEGMENTS, Math.round(((x + half) / this.SIZE) * this.SEGMENTS)));
+        const gz = Math.max(0, Math.min(this.SEGMENTS, Math.round(((z + half) / this.SIZE) * this.SEGMENTS)));
+        const idx = gz * (this.SEGMENTS + 1) + gx;
+        return {
+          normal,
+          angleDeg,
+          groomed: this.groomMap[idx] || 0,
+          snowDepth: this.snowDepth[idx] || 1.0
+        };
+      },
+
+      applyBrush(worldX, worldZ, radius, mode, strength = 0.6) {
+        const half = this.SIZE / 2;
+        const N = this.SEGMENTS + 1;
+        let targetH = this.getHeightAt(worldX, worldZ);
+
+        if (mode === 'tree_add') {
+          this.addTree(worldX, worldZ, Math.random() > 0.25 ? 'conifer' : 'broadleaf');
+          return;
+        }
+        if (mode === 'tree_remove') {
+          this.removeTreesNear(worldX, worldZ, radius);
+          return;
+        }
+
+        for (let gz = 0; gz < N; gz++) {
+          for (let gx = 0; gx < N; gx++) {
+            const vx = (gx / this.SEGMENTS) * this.SIZE - half;
+            const vz = (gz / this.SEGMENTS) * this.SIZE - half;
+            const dist = Math.hypot(vx - worldX, vz - worldZ);
+            if (dist > radius) continue;
+
+            const falloff = Math.cos((dist / radius) * (Math.PI / 2));
+            const idx = gz * N + gx;
+
+            if (mode === 'raise') {
+              this.heights[idx] += strength * falloff * 1.4;
+            } else if (mode === 'lower') {
+              this.heights[idx] = Math.max(1.0, this.heights[idx] - strength * falloff * 1.4);
+            } else if (mode === 'flatten') {
+              this.heights[idx] += (targetH - this.heights[idx]) * falloff * 0.35;
+            } else if (mode === 'smooth') {
+              if (gx > 0 && gx < this.SEGMENTS && gz > 0 && gz < this.SEGMENTS) {
+                const avg = (this.heights[idx - 1] + this.heights[idx + 1] + this.heights[idx - N] + this.heights[idx + N]) * 0.25;
+                this.heights[idx] += (avg - this.heights[idx]) * falloff * 0.5;
+              }
+            } else if (mode === 'snow_add') {
+              this.snowDepth[idx] = Math.min(4.0, this.snowDepth[idx] + strength * falloff * 0.8);
+            } else if (mode === 'groom') {
+              this.groomMap[idx] = Math.min(1.0, this.groomMap[idx] + falloff * 0.85);
+            }
+          }
+        }
+        this.syncGeometry();
+        this.updateTreeHeights();
+      },
+
+      groomArea(worldX, worldZ, radius) {
+        const half = this.SIZE / 2;
+        const N = this.SEGMENTS + 1;
+        let changed = false;
+        for (let gz = 0; gz < N; gz++) {
+          for (let gx = 0; gx < N; gx++) {
+            const vx = (gx / this.SEGMENTS) * this.SIZE - half;
+            const vz = (gz / this.SEGMENTS) * this.SIZE - half;
+            const dist = Math.hypot(vx - worldX, vz - worldZ);
+            if (dist <= radius) {
+              const idx = gz * N + gx;
+              if (this.groomMap[idx] < 0.95) {
+                this.groomMap[idx] = 1.0;
+                changed = true;
+              }
+            }
+          }
+        }
+        if (changed) this.syncGeometry();
+      },
+
+      createTreeMesh(type, scale = 1.0) {
+        const group = new THREE.Group();
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.9 });
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * scale, 0.32 * scale, 2.2 * scale, 6), trunkMat);
+        trunk.position.y = 1.1 * scale;
+        trunk.castShadow = true;
+        group.add(trunk);
+
+        if (type === 'conifer') {
+          const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1b4332, roughness: 0.8 });
+          const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 });
+          for (let tier = 0; tier < 3; tier++) {
+            const r = (1.9 - tier * 0.45) * scale;
+            const h = (2.6 - tier * 0.35) * scale;
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), foliageMat);
+            cone.position.y = (2.5 + tier * 1.45) * scale;
+            cone.castShadow = true;
+            group.add(cone);
+
+            const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.45, 7), snowCapMat);
+            cap.position.y = cone.position.y + h * 0.28;
+            group.add(cap);
+          }
+        } else {
+          const branchMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+          const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.75 * scale, 1), branchMat);
+          crown.position.y = 3.2 * scale;
+          crown.castShadow = true;
+          group.add(crown);
+        }
+        return group;
+      },
+
+      addTree(x, z, type = 'conifer', scale = null) {
+        const s = scale || (0.85 + Math.random() * 0.65);
+        const y = this.getHeightAt(x, z);
+        const mesh = this.createTreeMesh(type, s);
+        mesh.position.set(x, y - 0.15, z);
+        this.treeGroup.add(mesh);
+        WorldState.trees.push({ x, z, type, scale: s, mesh });
+      },
+
+      removeTreesNear(x, z, radius) {
+        for (let i = WorldState.trees.length - 1; i >= 0; i--) {
+          const t = WorldState.trees[i];
+          if (Math.hypot(t.x - x, t.z - z) <= radius) {
+            this.treeGroup.remove(t.mesh);
+            WorldState.trees.splice(i, 1);
+          }
+        }
+      },
+
+      updateTreeHeights() {
+        for (const t of WorldState.trees) {
+          t.mesh.position.y = this.getHeightAt(t.x, t.z) - 0.15;
+        }
+      },
+
+      populateInitialForest() {
+        for (let i = 0; i < 190; i++) {
+          const x = (Math.random() - 0.5) * 360;
+          const z = (Math.random() - 0.5) * 360;
+          // Keep central ski trail, village plaza, and biathlon stadium clear
+          if (Math.abs(x) < 34 && z > -140 && z < 120) continue;
+          if (Math.hypot(x, z - 92) < 55) continue;
+          if (Math.hypot(x - 115, z - 55) < 42) continue;
+          const h = this.getHeightAt(x, z);
+          if (h > 85) continue; // Above treeline
+          const type = h < 18 && Math.random() > 0.65 ? 'broadleaf' : 'conifer';
+          this.addTree(x, z, type);
+        }
+      }
+    };
+
+    // ============================================================================
+    // 4. WEATHER & SNOW PARTICLE SYSTEM
+    // ============================================================================
+    const WeatherSystem = {
+      snowParticles: null,
+      particleCount: 1600,
+
+      init() {
+        const geo = new THREE.BufferGeometry();
+        const positions = new Float32Array(this.particleCount * 3);
+        for (let i = 0; i < this.particleCount * 3; i += 3) {
+          positions[i] = (Math.random() - 0.5) * 140;
+          positions[i + 1] = Math.random() * 60;
+          positions[i + 2] = (Math.random() - 0.5) * 140;
+        }
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, transparent: true, opacity: 0.85 });
+        this.snowParticles = new THREE.Points(geo, mat);
+        scene.add(this.snowParticles);
+        this.applyWeatherEffects();
+      },
+
+      setWeather(type) {
+        WorldState.weather.type = type;
+        const w = WorldState.weather;
+        if (type === 'Clear') {
+          w.tempC = -4.5; w.windSpeed = 2.0; w.visibility = 450; w.snowQuality = 'Packed';
+          scene.background.setHex(0x8ec5fc);
+          scene.fog.color.setHex(0xc8e1f5);
+          scene.fog.density = 0.0018;
+          sunLight.intensity = 1.3;
+        } else if (type === 'Overcast') {
+          w.tempC = -6.0; w.windSpeed = 4.2; w.visibility = 320; w.snowQuality = 'Packed';
+          scene.background.setHex(0x94a3b8);
+          scene.fog.color.setHex(0x94a3b8);
+          scene.fog.density = 0.0032;
+          sunLight.intensity = 0.75;
+        } else if (type === 'Snowfall') {
+          w.tempC = -8.5; w.windSpeed = 6.5; w.visibility = 180; w.snowQuality = 'Powder';
+          scene.background.setHex(0x8599ad);
+          scene.fog.color.setHex(0xa8bac9);
+          scene.fog.density = 0.0065;
+          sunLight.intensity = 0.55;
+        } else if (type === 'Blizzard') {
+          w.tempC = -15.0; w.windSpeed = 16.5; w.visibility = 65; w.snowQuality = 'Powder';
+          scene.background.setHex(0x64748b);
+          scene.fog.color.setHex(0x7c8ea3);
+          scene.fog.density = 0.017;
+          sunLight.intensity = 0.35;
+        } else if (type === 'Fog') {
+          w.tempC = 1.5; w.windSpeed = 1.2; w.visibility = 55; w.snowQuality = 'Slush';
+          scene.background.setHex(0xb0bec5);
+          scene.fog.color.setHex(0xcfd8dc);
+          scene.fog.density = 0.021;
+          sunLight.intensity = 0.5;
+        }
+        this.applyWeatherEffects();
+        UI.toast(`Weather updated: ${type} (${w.tempC}°C)`);
+      },
+
+      applyWeatherEffects() {
+        const isSnowing = WorldState.weather.type === 'Snowfall' || WorldState.weather.type === 'Blizzard';
+        this.snowParticles.visible = isSnowing;
+      },
+
+      update(dt) {
+        // Advance world clock (1 real sec = 1 game min)
+        WorldState.time += dt / 60;
+        if (WorldState.time >= 24) {
+          WorldState.time -= 24;
+          WorldState.day++;
+          ManagementSystem.processDailyFinance();
+        }
+
+        // Periodic automatic weather variation
+        WorldState.weather.timer += dt;
+        if (WorldState.weather.timer > 180) {
+          WorldState.weather.timer = 0;
+          const types = ['Clear', 'Overcast', 'Snowfall', 'Fog', 'Clear'];
+          this.setWeather(types[Math.floor(Math.random() * types.length)]);
+        }
+
+        // Accumulate fresh powder during snowfall/blizzard
+        if (WorldState.weather.type === 'Snowfall' || WorldState.weather.type === 'Blizzard') {
+          WorldState.weather.snowDepthAvg = Math.min(320, WorldState.weather.snowDepthAvg + dt * 0.12);
+          const pos = this.snowParticles.geometry.attributes.position;
+          const px = WorldState.player.pos.x;
+          const py = WorldState.player.pos.y;
+          const pz = WorldState.player.pos.z;
+          const fallSpeed = WorldState.weather.type === 'Blizzard' ? 14 : 6.5;
+          const windDrift = WorldState.weather.windSpeed * 0.85;
+
+          for (let i = 0; i < pos.count; i++) {
+            let x = pos.getX(i) + windDrift * dt;
+            let y = pos.getY(i) - fallSpeed * dt;
+            let z = pos.getZ(i) + (Math.sin(i + WorldState.time * 50) * 1.2) * dt;
+            if (y < py - 10) y = py + 45;
+            if (x > px + 65) x = px - 65;
+            if (z > pz + 65) z = pz - 65;
+            if (z < pz - 65) z = pz + 65;
+            pos.setXYZ(i, x, y, z);
+          }
+          pos.needsUpdate = true;
+        }
+      }
+    };
+
+    // ============================================================================
+    // 5. CONSTRUCTION & PROCEDURAL FACILITY ARCHITECTURE SYSTEM
+    // ============================================================================
+    const ConstructionSystem = {
+      group: new THREE.Group(),
+      activeMode: null, // 'facility' | 'terrain'
+      selectedFacilityKey: 'hotel',
+      terrainBrushMode: 'raise',
+      brushRadius: 14,
+      rotationY: 0,
+      heightOffset: 0,
+      ghostMesh: null,
+      raycaster: new THREE.Raycaster(),
+
+      init() {
+        scene.add(this.group);
+      },
+
+      createFacilityMesh(type, isGhost = false) {
+        const spec = FACILITY_CATALOG[type] || FACILITY_CATALOG.hotel;
+        const [w, h, d] = spec.size;
+        const root = new THREE.Group();
+
+        const wallMat = new THREE.MeshStandardMaterial({
+          color: spec.color,
+          roughness: 0.65,
+          transparent: isGhost,
+          opacity: isGhost ? 0.55 : 1.0
+        });
+        const timberMat = new THREE.MeshStandardMaterial({
+          color: 0x3e2723,
+          roughness: 0.85,
+          transparent: isGhost,
+          opacity: isGhost ? 0.55 : 1.0
+        });
+        const roofMat = new THREE.MeshStandardMaterial({
+          color: 0xf8fafc,
+          roughness: 0.5,
+          transparent: isGhost,
+          opacity: isGhost ? 0.6 : 1.0
+        });
+        const glassMat = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.35,
+          roughness: 0.2,
+          transparent: isGhost,
+          opacity: isGhost ? 0.5 : 1.0
+        });
+
+        if (type === 'parking') {
+          const asphalt = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, d), wallMat);
+          asphalt.position.y = 0.15;
+          asphalt.receiveShadow = true;
+          root.add(asphalt);
+          // Parked cars
+          for (let cx = -w * 0.32; cx <= w * 0.32; cx += 5.5) {
+            const car = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.3, 4.0), new THREE.MeshStandardMaterial({ color: cx < 0 ? 0xe11d48 : 0x0ea5e9 }));
+            car.position.set(cx, 0.9, -d * 0.22);
+            car.castShadow = true;
+            root.add(car);
+          }
+          return root;
+        }
+
+        // Main Structure
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+        body.position.y = h / 2;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        root.add(body);
+
+        // Timber framing & panoramic windows
+        const winBand = new THREE.Mesh(new THREE.BoxGeometry(w + 0.15, h * 0.32, d + 0.15), glassMat);
+        winBand.position.y = h * 0.52;
+        root.add(winBand);
+
+        const baseTrim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 1.2, d + 0.3), timberMat);
+        baseTrim.position.y = 0.6;
+        root.add(baseTrim);
+
+        // Snow-covered pitched alpine roof
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.55, 4), roofMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = h + h * 0.25;
+        roof.castShadow = true;
+        root.add(roof);
+
+        return root;
+      },
+
+      placeFacility(type, x, z, rotY = 0, yOffset = 0, free = false) {
+        const spec = FACILITY_CATALOG[type];
+        if (!spec) return null;
+        if (!free && WorldState.money < spec.cost) {
+          UI.toast('Insufficient funds for ' + spec.name);
+          return null;
+        }
+        if (!free) {
+          WorldState.money -= spec.cost;
+          WorldState.dailyExpense += spec.cost;
+        }
+        const y = TerrainSystem.getHeightAt(x, z) + yOffset;
+        const mesh = this.createFacilityMesh(type, false);
+        mesh.position.set(x, y, z);
+        mesh.rotation.y = rotY;
+        this.group.add(mesh);
+
+        const facility = {
+          id: 'fac_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+          type,
+          name: spec.name,
+          x, y, z, rotY, yOffset,
+          operational: true,
+          condition: 100,
+          mesh
+        };
+        WorldState.facilities.push(facility);
+        if (!free) UI.toast(`Constructed ${spec.name} (-¥${spec.cost.toLocaleString()})`);
+        return facility;
+      },
+
+      startBuildFacility(type) {
+        this.exitMode();
+        this.activeMode = 'facility';
+        this.selectedFacilityKey = type;
+        this.ghostMesh = this.createFacilityMesh(type, true);
+        scene.add(this.ghostMesh);
+        document.getElementById('build-bar').classList.remove('hidden');
+        document.getElementById('build-mode-label').textContent = 'FACILITY BUILD';
+        document.getElementById('build-selected-name').textContent = `${FACILITY_CATALOG[type].name} (¥${FACILITY_CATALOG[type].cost.toLocaleString()})`;
+        UI.closeTablet();
+      },
+
+      startTerrainBrush(brushMode) {
+        this.exitMode();
+        this.activeMode = 'terrain';
+        this.terrainBrushMode = brushMode;
+        const ringGeo = new THREE.RingGeometry(this.brushRadius - 0.4, this.brushRadius, 32);
+        ringGeo.rotateX(-Math.PI / 2);
+        this.ghostMesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }));
+        scene.add(this.ghostMesh);
+        document.getElementById('build-bar').classList.remove('hidden');
+        document.getElementById('build-mode-label').textContent = 'TERRAIN SCULPT';
+        document.getElementById('build-selected-name').textContent = `${brushMode.toUpperCase()} (Radius ${this.brushRadius}m)`;
+        UI.closeTablet();
+      },
+
+      exitMode() {
+        this.activeMode = null;
+        if (this.ghostMesh) {
+          scene.remove(this.ghostMesh);
+          this.ghostMesh = null;
+        }
+        document.getElementById('build-bar').classList.add('hidden');
+      },
+
+      getLookTargetPoint() {
+        this.raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        const hits = this.raycaster.intersectObject(TerrainSystem.mesh);
+        if (hits.length > 0) return hits[0].point;
+        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        return WorldState.player.pos.clone().addScaledVector(forward, 18);
+      },
+
+      update() {
+        if (!this.activeMode || !this.ghostMesh) return;
+        const pt = this.getLookTargetPoint();
+        if (this.activeMode === 'facility') {
+          this.ghostMesh.position.set(pt.x, pt.y + this.heightOffset, pt.z);
+          this.ghostMesh.rotation.y = this.rotationY;
+        } else if (this.activeMode === 'terrain') {
+          this.ghostMesh.position.set(pt.x, pt.y + 0.35, pt.z);
+        }
+      },
+
+      triggerPrimaryAction() {
+        if (!this.activeMode) return false;
+        const pt = this.getLookTargetPoint();
+        if (this.activeMode === 'facility') {
+          this.placeFacility(this.selectedFacilityKey, pt.x, pt.z, this.rotationY, this.heightOffset, false);
+        } else if (this.activeMode === 'terrain') {
+          TerrainSystem.applyBrush(pt.x, pt.z, this.brushRadius, this.terrainBrushMode, 0.9);
+        }
+        return true;
+      }
+    };
+
+    // ============================================================================
+    // 6. CHAIRLIFT & GONDOLA TRANSPORT SYSTEM
+    // ============================================================================
+    const LiftSystem = {
+      group: new THREE.Group(),
+
+      init() {
+        scene.add(this.group);
+      },
+
+      createLift({ id, name, type, startX, startZ, endX, endZ, carrierCount = 10 }) {
+        const startY = TerrainSystem.getHeightAt(startX, startZ);
+        const endY = TerrainSystem.getHeightAt(endX, endZ);
+
+        const liftGroup = new THREE.Group();
+        const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
+        const cableMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+        const cabinColor = type === 'gondola' ? 0xdc2626 : 0x0284c7;
+        const carrierMat = new THREE.MeshStandardMaterial({ color: cabinColor, roughness: 0.4 });
+
+        // Base & Summit Stations
+        const stnA = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 9), steelMat);
+        stnA.position.set(startX, startY + 2.25, startZ);
+        stnA.castShadow = true;
+        liftGroup.add(stnA);
+
+        const stnB = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 9), steelMat);
+        stnB.position.set(endX, endY + 2.25, endZ);
+        stnB.castShadow = true;
+        liftGroup.add(stnB);
+
+        // Intermediate Support Towers
+        const towerCount = 5;
+        for (let i = 1; i < towerCount; i++) {
+          const t = i / towerCount;
+          const tx = startX + (endX - startX) * t;
+          const tz = startZ + (endZ - startZ) * t;
+          const ty = TerrainSystem.getHeightAt(tx, tz);
+          const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.55, 11, 8), steelMat);
+          tower.position.set(tx, ty + 5.5, tz);
+          tower.castShadow = true;
+          liftGroup.add(tower);
+
+          const crossArm = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.35, 0.4), steelMat);
+          crossArm.position.set(tx, ty + 10.6, tz);
+          liftGroup.add(crossArm);
+        }
+
+        // Haul Cables (Up & Down tracks offset by +-2.0m X)
+        const pStartUp = new THREE.Vector3(startX - 2.0, startY + 7.5, startZ);
+        const pEndUp = new THREE.Vector3(endX - 2.0, endY + 7.5, endZ);
+        const pEndDn = new THREE.Vector3(endX + 2.0, endY + 7.5, endZ);
+        const pStartDn = new THREE.Vector3(startX + 2.0, startY + 7.5, startZ);
+
+        const cableGeo = new THREE.BufferGeometry().setFromPoints([pStartUp, pEndUp, pEndDn, pStartDn, pStartUp]);
+        liftGroup.add(new THREE.Line(cableGeo, cableMat));
+
+        // Moving Carriers (Chairs or Gondola Cabins)
+        const carriers = [];
+        for (let c = 0; c < carrierCount; c++) {
+          const carrierMesh = new THREE.Group();
+          const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), steelMat);
+          hanger.position.y = -1.2;
+          carrierMesh.add(hanger);
+
+          if (type === 'gondola') {
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.1, 2.5), carrierMat);
+            cabin.position.y = -2.6;
+            cabin.castShadow = true;
+            carrierMesh.add(cabin);
+          } else {
+            const seat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.25, 0.8), carrierMat);
+            seat.position.y = -2.4;
+            const back = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 0.2), carrierMat);
+            back.position.set(0, -1.95, 0.35);
+            carrierMesh.add(seat, back);
+          }
+          liftGroup.add(carrierMesh);
+          carriers.push({ progress: c / carrierCount, mesh: carrierMesh });
+        }
+
+        this.group.add(liftGroup);
+        const liftObj = {
+          id, name, type,
+          start: new THREE.Vector3(startX, startY, startZ),
+          end: new THREE.Vector3(endX, endY, endZ),
+          running: true,
+          broken: false,
+          health: 100,
+          speed: type === 'gondola' ? 0.032 : 0.025,
+          carriers
+        };
+        WorldState.lifts.push(liftObj);
+        return liftObj;
+      },
+
+      getCarrierWorldPos(lift, t) {
+        // t in [0, 0.5) goes up on -2.0 side; t in [0.5, 1.0) goes down on +2.0 side
+        const isUp = t < 0.5;
+        const u = isUp ? (t * 2) : ((t - 0.5) * 2);
+        const xOffset = isUp ? -2.0 : 2.0;
+        const x = (isUp ? lift.start.x : lift.end.x) + ((isUp ? lift.end.x : lift.start.x) - (isUp ? lift.start.x : lift.end.x)) * u + xOffset;
+        const z = (isUp ? lift.start.z : lift.end.z) + ((isUp ? lift.end.z : lift.start.z) - (isUp ? lift.start.z : lift.end.z)) * u;
+        const groundY = TerrainSystem.getHeightAt(x, z);
+        const cableY = Math.max(groundY + 5.2, (isUp ? lift.start.y : lift.end.y) + ((isUp ? lift.end.y : lift.start.y) - (isUp ? lift.start.y : lift.end.y)) * u + 7.5);
+        return new THREE.Vector3(x, cableY, z);
+      },
+
+      repairLift(liftId) {
+        const lift = WorldState.lifts.find(l => l.id === liftId);
+        if (!lift) return;
+        const cost = 25000;
+        if (WorldState.money < cost) { UI.toast('Need ¥25,000 for lift maintenance'); return; }
+        WorldState.money -= cost;
+        lift.health = 100;
+        lift.broken = false;
+        lift.running = true;
+        UI.toast(`${lift.name} inspected & repaired (-¥25,000)`);
+      },
+
+      update(dt) {
+        for (const lift of WorldState.lifts) {
+          if (lift.running && !lift.broken) {
+            lift.health = Math.max(0, lift.health - dt * 0.03);
+            if (lift.health <= 5 && Math.random() < 0.01) {
+              lift.broken = true;
+              lift.running = false;
+              UI.toast(`⚠️ ALERT: ${lift.name} suffered a mechanical fault!`);
+            }
+            for (const c of lift.carriers) {
+              c.progress = (c.progress + lift.speed * dt) % 1.0;
+              const pos = this.getCarrierWorldPos(lift, c.progress);
+              c.mesh.position.copy(pos);
+            }
+          }
+        }
+
+        // Update Player riding lift
+        if (WorldState.player.ridingLiftId) {
+          const lift = WorldState.lifts.find(l => l.id === WorldState.player.ridingLiftId);
+          if (lift && lift.running && !lift.broken) {
+            WorldState.player.liftProgress += lift.speed * dt;
+            const pos = this.getCarrierWorldPos(lift, WorldState.player.liftProgress);
+            WorldState.player.pos.set(pos.x, pos.y - 2.1, pos.z);
+            if (WorldState.player.liftProgress >= 0.48) {
+              // Unload at summit terminal
+              WorldState.player.ridingLiftId = null;
+              WorldState.player.pos.set(lift.end.x + 3.5, TerrainSystem.getHeightAt(lift.end.x + 3.5, lift.end.z) + 1.75, lift.end.z);
+              UI.toast(`Disembarked at Summit (${lift.name})`);
+            }
+          }
+        }
+      }
+    };
+
+    // ============================================================================
+    // 7. FIRST-PERSON SNOW VEHICLES (SNOWCAT GROOMER & SNOWMOBILE)
+    // ============================================================================
+    const VehicleSystem = {
+      group: new THREE.Group(),
+      cockpitGroup: new THREE.Group(),
+
+      init() {
+        scene.add(this.group);
+        camera.add(this.cockpitGroup);
+        this.cockpitGroup.visible = false;
+      },
+
+      spawnVehicle({ id, name, type, x, z }) {
+        const y = TerrainSystem.getHeightAt(x, z);
+        const root = new THREE.Group();
+
+        if (type === 'snowcat') {
+          // Red Alpine Snowcat with wide front grooming blade & rear tiller
+          const body = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.2, 5.2), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }));
+          body.position.y = 1.6;
+          body.castShadow = true;
+          root.add(body);
+
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 2.6), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 }));
+          cab.position.set(0, 2.5, 0.8);
+          root.add(cab);
+
+          const trackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+          const trackL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 5.4), trackMat);
+          trackL.position.set(-1.75, 0.55, 0);
+          const trackR = trackL.clone();
+          trackR.position.x = 1.75;
+          root.add(trackL, trackR);
+
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.1, 0.35), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.6 }));
+          blade.position.set(0, 0.65, 3.1);
+          root.add(blade);
+        } else {
+          // Sport Snowmobile
+          const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 2.8), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 }));
+          chassis.position.y = 0.7;
+          chassis.castShadow = true;
+          root.add(chassis);
+
+          const skiMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+          const skiL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 1.5), skiMat);
+          skiL.position.set(-0.55, 0.08, 1.3);
+          const skiR = skiL.clone();
+          skiR.position.x = 0.55;
+          root.add(skiL, skiR);
+        }
+
+        root.position.set(x, y, z);
+        this.group.add(root);
+
+        const veh = {
+          id, name, type,
+          pos: new THREE.Vector3(x, y, z),
+          yaw: 0,
+          speed: 0,
+          fuel: 100,
+          condition: 100,
+          mesh: root
+        };
+        WorldState.vehicles.push(veh);
+        return veh;
+      },
+
+      buildCockpitInterior(type) {
+        while (this.cockpitGroup.children.length) this.cockpitGroup.remove(this.cockpitGroup.children[0]);
+        const dashMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+        const glowMat = new THREE.MeshBasicMaterial({ color: type === 'snowcat' ? 0xf59e0b : 0x38bdf8 });
+
+        if (type === 'snowcat') {
+          const dash = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 0.4), dashMat);
+          dash.position.set(0, -0.45, -0.75);
+          const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.06), dashMat);
+          pillarL.position.set(-0.62, 0, -0.72);
+          const pillarR = pillarL.clone();
+          pillarR.position.x = 0.62;
+          const gauge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.02), glowMat);
+          gauge.position.set(0, -0.33, -0.56);
+          this.cockpitGroup.add(dash, pillarL, pillarR, gauge);
+        } else {
+          const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8), dashMat);
+          handlebar.rotation.z = Math.PI / 2;
+          handlebar.position.set(0, -0.36, -0.62);
+          const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.25, 0.02), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25 }));
+          windshield.position.set(0, -0.18, -0.75);
+          this.cockpitGroup.add(handlebar, windshield);
+        }
+      },
+
+      enterVehicle(vehId) {
+        const veh = WorldState.vehicles.find(v => v.id === vehId);
+        if (!veh) return;
+        WorldState.player.inVehicleId = veh.id;
+        WorldState.player.stance = 'walk';
+        WorldState.player.yaw = veh.yaw;
+        veh.mesh.visible = false;
+        this.buildCockpitInterior(veh.type);
+        this.cockpitGroup.visible = true;
+        UI.toast(`Entered ${veh.name} — [WASD] Drive, [F] Exit`);
+      },
+
+      exitVehicle() {
+        const veh = WorldState.vehicles.find(v => v.id === WorldState.player.inVehicleId);
+        if (!veh) return;
+        veh.mesh.visible = true;
+        veh.speed = 0;
+        this.cockpitGroup.visible = false;
+        WorldState.player.inVehicleId = null;
+        WorldState.player.pos.set(veh.pos.x + 2.8, TerrainSystem.getHeightAt(veh.pos.x + 2.8, veh.pos.z) + 1.75, veh.pos.z);
+        UI.toast(`Exited ${veh.name}`);
+      },
+
+      refuelAndService(vehId) {
+        const veh = WorldState.vehicles.find(v => v.id === vehId);
+        if (!veh) return;
+        const cost = 8000;
+        if (WorldState.money < cost) { UI.toast('Insufficient funds (¥8,000)'); return; }
+        WorldState.money -= cost;
+        veh.fuel = 100;
+        veh.condition = 100;
+        UI.toast(`${veh.name} refueled & serviced (-¥8,000)`);
+      },
+
+      update(dt, keys) {
+        const activeId = WorldState.player.inVehicleId;
+        if (!activeId) return;
+        const veh = WorldState.vehicles.find(v => v.id === activeId);
+        if (!veh) return;
+
+        const maxSpeed = veh.type === 'snowcat' ? 14 : 26;
+        const accel = veh.type === 'snowcat' ? 12 : 22;
+
+        if (veh.fuel > 0) {
+          if (keys['KeyW']) veh.speed = Math.min(maxSpeed, veh.speed + accel * dt);
+          else if (keys['KeyS']) veh.speed = Math.max(-maxSpeed * 0.45, veh.speed - accel * dt);
+          else veh.speed *= Math.pow(0.25, dt);
+        } else {
+          veh.speed *= 0.92;
+        }
+
+        const turnRate = (veh.type === 'snowcat' ? 1.15 : 1.85) * (Math.abs(veh.speed) > 0.3 ? 1 : 0.3);
+        if (keys['KeyA']) veh.yaw += turnRate * dt;
+        if (keys['KeyD']) veh.yaw -= turnRate * dt;
+
+        const fwdX = -Math.sin(veh.yaw);
+        const fwdZ = -Math.cos(veh.yaw);
+        veh.pos.x = Math.max(-195, Math.min(195, veh.pos.x + fwdX * veh.speed * dt));
+        veh.pos.z = Math.max(-195, Math.min(195, veh.pos.z + fwdZ * veh.speed * dt));
+        veh.pos.y = TerrainSystem.getHeightAt(veh.pos.x, veh.pos.z);
+
+        veh.mesh.position.copy(veh.pos);
+        veh.mesh.rotation.y = veh.yaw + Math.PI;
+
+        if (Math.abs(veh.speed) > 0.4) {
+          veh.fuel = Math.max(0, veh.fuel - dt * 0.25);
+          veh.condition = Math.max(0, veh.condition - dt * 0.08);
+          if (veh.type === 'snowcat') {
+            // Real-time snow grooming!
+            TerrainSystem.groomArea(veh.pos.x + fwdX * 2.5, veh.pos.z + fwdZ * 2.5, 5.8);
+          }
+        }
+
+        // Sync first-person camera to driver's seat
+        const eyeHeight = veh.type === 'snowcat' ? 2.65 : 1.45;
+        WorldState.player.pos.set(veh.pos.x, veh.pos.y + eyeHeight, veh.pos.z);
+        WorldState.player.vel.set(fwdX * veh.speed, 0, fwdZ * veh.speed);
+      }
+    };
+
+    // ============================================================================
+    // 8. MOUNTAINEERING & CLIFF CLIMBING / RAPPELLING SYSTEM
+    // ============================================================================
+    const MountaineeringSystem = {
+      group: new THREE.Group(),
+
+      init() {
+        scene.add(this.group);
+        // Create West Crag Climbing Route (x = -96..-102, z = -14..-30)
+        this.addClimbingRoute({
+          id: 'crag_west',
+          name: 'West Granite North-Face Route',
+          baseX: -94, baseZ: -12,
+          topX: -102, topZ: -30
+        });
+      },
+
+      addClimbingRoute({ id, name, baseX, baseZ, topX, topZ }) {
+        const baseY = TerrainSystem.getHeightAt(baseX, baseZ);
+        const topY = TerrainSystem.getHeightAt(topX, topZ);
+
+        const ropeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.6 });
+        const anchorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8 });
+
+        // Top Belay Anchor & Flag
+        const anchor = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.08, 8, 16), anchorMat);
+        anchor.position.set(topX, topY + 1.2, topZ);
+        this.group.add(anchor);
+
+        const pStart = new THREE.Vector3(baseX, baseY + 1.0, baseZ);
+        const pEnd = new THREE.Vector3(topX, topY + 1.2, topZ);
+        const ropeGeo = new THREE.BufferGeometry().setFromPoints([pStart, pEnd]);
+        this.group.add(new THREE.Line(ropeGeo, new THREE.LineBasicMaterial({ color: 0xf97316 })));
+
+        // Intermediate Piton Bolts
+        for (let i = 1; i <= 5; i++) {
+          const t = i / 6;
+          const bx = baseX + (topX - baseX) * t;
+          const bz = baseZ + (topZ - baseZ) * t;
+          const by = TerrainSystem.getHeightAt(bx, bz) + 0.8;
+          const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), anchorMat);
+          bolt.position.set(bx, by, bz);
+          this.group.add(bolt);
+        }
+
+        WorldState.climbingRoutes.push({
+          id, name,
+          base: new THREE.Vector3(baseX, baseY, baseZ),
+          top: new THREE.Vector3(topX, topY, topZ)
+        });
+      },
+
+      toggleClimbGear() {
+        WorldState.player.climbGearEquipped = !WorldState.player.climbGearEquipped;
+        document.getElementById('gear-climb').classList.toggle('bg-amber-600', WorldState.player.climbGearEquipped);
+        document.getElementById('gear-climb').classList.toggle('text-white', WorldState.player.climbGearEquipped);
+        UI.toast(WorldState.player.climbGearEquipped ? 'Equipped Crampons, Ice Axe & Harness' : 'Stowed Climbing Gear');
+      },
+
+      startClimb(routeId, fromTop = false) {
+        if (!WorldState.player.climbGearEquipped) {
+          this.toggleClimbGear();
+        }
+        WorldState.player.climbingAnchorId = routeId;
+        WorldState.player.climbProgress = fromTop ? 0.96 : 0.04;
+        WorldState.player.stance = 'walk';
+        UI.toast(fromTop ? 'Rappelling down cliff — [S] Descend, [W] Ascend, [F] Unclip' : 'Belayed on cliff — [W] Climb Up, [S] Rappel Down, [F] Unclip');
+      },
+
+      update(dt, keys) {
+        const routeId = WorldState.player.climbingAnchorId;
+        if (!routeId) return;
+        const route = WorldState.climbingRoutes.find(r => r.id === routeId);
+        if (!route) return;
+
+        if (keys['KeyW']) WorldState.player.climbProgress += dt * 0.14;
+        if (keys['KeyS']) WorldState.player.climbProgress -= dt * 0.22; // Faster controlled rappel
+
+        if (WorldState.player.climbProgress >= 1.0) {
+          WorldState.player.climbingAnchorId = null;
+          WorldState.player.pos.set(route.top.x, route.top.y + 1.85, route.top.z - 1.5);
+          UI.toast('Summit anchor reached! Unclipped safely.');
+          return;
+        }
+        if (WorldState.player.climbProgress <= 0.0) {
+          WorldState.player.climbingAnchorId = null;
+          WorldState.player.pos.set(route.base.x, route.base.y + 1.75, route.base.z + 1.5);
+          UI.toast('Reached cliff base! Unclipped safely.');
+          return;
+        }
+
+        const t = WorldState.player.climbProgress;
+        const px = route.base.x + (route.top.x - route.base.x) * t;
+        const pz = route.base.z + (route.top.z - route.base.z) * t + 0.8;
+        const py = route.base.y + (route.top.y - route.base.y) * t + 1.6;
+        WorldState.player.pos.set(px, py, pz);
+      }
+    };
+
+    // ============================================================================
+    // 9. BIATHLON SHOOTING RANGE & CROSS-COUNTRY LOOP SYSTEM
+    // ============================================================================
+    const BiathlonSystem = {
+      group: new THREE.Group(),
+      rifleMesh: new THREE.Group(),
+      targets: [],
+      isAiming: false,
+      CENTER_X: 115,
+      CENTER_Z: 55,
+
+      init() {
+        scene.add(this.group);
+        this.buildStadium();
+        this.buildFirstPersonRifle();
+      },
+
+      buildStadium() {
+        const cx = this.CENTER_X;
+        const cz = this.CENTER_Z;
+        const baseY = TerrainSystem.getHeightAt(cx, cz);
+
+        // Shooting Mats & Range Canopy
+        const matGeo = new THREE.BoxGeometry(2.2, 0.1, 3.0);
+        const matMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a });
+        const mat = new THREE.Mesh(matGeo, matMat);
+        mat.position.set(cx, baseY + 0.08, cz + 14);
+        this.group.add(mat);
+
+        // Backstop berm wall & 5 Knockdown Targets at cz - 14
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(14, 3.2, 1.2), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        wall.position.set(cx, baseY + 1.6, cz - 14);
+        this.group.add(wall);
+
+        for (let i = 0; i < 5; i++) {
+          const tx = cx - 4.0 + i * 2.0;
+          const ty = baseY + 1.6;
+          const tz = cz - 13.3;
+
+          const plate = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.42, 0.42, 0.1, 16),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 })
+          );
+          plate.rotation.x = Math.PI / 2;
+          plate.position.set(tx, ty, tz);
+          this.group.add(plate);
+          this.targets.push({ index: i, mesh: plate, hit: false, worldPos: new THREE.Vector3(tx, ty, tz) });
+        }
+
+        // Cross-country loop flag markers
+        const flagMat = new THREE.MeshStandardMaterial({ color: 0xe11d48 });
+        for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+          const fx = cx + Math.cos(a) * 28;
+          const fz = cz + Math.sin(a) * 28;
+          const fy = TerrainSystem.getHeightAt(fx, fz);
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), flagMat);
+          pole.position.set(fx, fy + 1.1, fz);
+          this.group.add(pole);
+        }
+      },
+
+      buildFirstPersonRifle() {
+        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.72), new THREE.MeshStandardMaterial({ color: 0x5c3a21 }));
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.65, 8), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8 }));
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.05, -0.35);
+        this.rifleMesh.add(stock, barrel);
+        this.rifleMesh.position.set(0.24, -0.22, -0.45);
+        this.rifleMesh.visible = false;
+        camera.add(this.rifleMesh);
+      },
+
+      toggleRifle() {
+        WorldState.player.rifleEquipped = !WorldState.player.rifleEquipped;
+        this.rifleMesh.visible = WorldState.player.rifleEquipped;
+        document.getElementById('gear-rifle').classList.toggle('bg-rose-600', WorldState.player.rifleEquipped);
+        document.getElementById('gear-rifle').classList.toggle('text-white', WorldState.player.rifleEquipped);
+        if (!WorldState.player.rifleEquipped) this.setAiming(false);
+        UI.toast(WorldState.player.rifleEquipped ? 'Equipped Biathlon Target Rifle — [RMB] Aim, [LMB] Fire' : 'Holstered Target Rifle');
+      },
+
+      setAiming(aim) {
+        if (!WorldState.player.rifleEquipped) aim = false;
+        this.isAiming = aim;
+        camera.fov = aim ? 32 : 72;
+        camera.updateProjectionMatrix();
+        this.rifleMesh.visible = WorldState.player.rifleEquipped && !aim;
+        document.getElementById('scope-ring').classList.toggle('hidden', !aim);
+        document.getElementById('crosshair-dot').classList.toggle('hidden', aim);
+        if (aim) {
+          document.getElementById('scope-wind').textContent = `WIND: ${WorldState.weather.windSpeed.toFixed(1)} m/s • AMMO: ${WorldState.player.ammo}`;
+        }
+      },
+
+      startCompetition() {
+        WorldState.biathlon.activeRun = true;
+        WorldState.biathlon.timer = 0;
+        WorldState.player.ammo = 5;
+        this.resetTargets();
+        WorldState.player.pos.set(this.CENTER_X, TerrainSystem.getHeightAt(this.CENTER_X, this.CENTER_Z + 14) + 1.75, this.CENTER_Z + 14);
+        WorldState.player.yaw = 0; // Facing North (-Z) toward targets
+        if (!WorldState.player.rifleEquipped) this.toggleRifle();
+        UI.closeTablet();
+        UI.toast('Biathlon Timed Stage Started! Hit all 5 targets!');
+      },
+
+      resetTargets() {
+        for (const t of this.targets) {
+          t.hit = false;
+          t.mesh.material.color.setHex(0x0f172a);
+        }
+        WorldState.biathlon.targetsHit = [false, false, false, false, false];
+      },
+
+      fireShot() {
+        if (!WorldState.player.rifleEquipped) return false;
+        if (WorldState.player.ammo <= 0) {
+          WorldState.player.ammo = 5;
+          UI.toast('Reloaded 5-round Biathlon magazine');
+          return true;
+        }
+        WorldState.player.ammo--;
+        document.getElementById('scope-wind').textContent = `WIND: ${WorldState.weather.windSpeed.toFixed(1)} m/s • AMMO: ${WorldState.player.ammo}`;
+
+        // Raycast with slight windage drift
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        dir.x += (WorldState.weather.windSpeed * 0.0022);
+        const ray = new THREE.Raycaster(camera.position, dir.normalize());
+
+        let hitAny = false;
+        for (const t of this.targets) {
+          if (!t.hit && ray.intersectObject(t.mesh).length > 0) {
+            t.hit = true;
+            t.mesh.material.color.setHex(0xf8fafc); // White knockdown flap
+            WorldState.biathlon.targetsHit[t.index] = true;
+            hitAny = true;
+            UI.toast(`🎯 Target #${t.index + 1} HIT!`);
+            break;
+          }
+        }
+        if (!hitAny) UI.toast('Shot missed target plate');
+
+        if (WorldState.biathlon.activeRun && WorldState.biathlon.targetsHit.every(Boolean)) {
+          WorldState.biathlon.activeRun = false;
+          const finalTime = WorldState.biathlon.timer.toFixed(1);
+          WorldState.biathlon.lastScore = Math.max(100, Math.round(1000 - WorldState.biathlon.timer * 10));
+          if (!WorldState.biathlon.bestTime || WorldState.biathlon.timer < WorldState.biathlon.bestTime) {
+            WorldState.biathlon.bestTime = WorldState.biathlon.timer;
+          }
+          WorldState.money += 15000;
+          UI.toast(`🏆 Biathlon Clear in ${finalTime}s! Prize +¥15,000`);
+        }
+        return true;
+      },
+
+      update(dt) {
+        if (WorldState.biathlon.activeRun) {
+          WorldState.biathlon.timer += dt;
+        }
+      }
+    };
+
+    // ============================================================================
+    // 10. FIRST-PERSON SKI, SNOWBOARD & WALKING PHYSICS SYSTEM
+    // ============================================================================
+    const SkiBoardSystem = {
+      gearGroup: new THREE.Group(),
+      skiL: null, skiR: null, boardMesh: null,
+
+      init() {
+        camera.add(this.gearGroup);
+        const skiMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 });
+        const tipMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3 });
+
+        // Pair of Ski Tips visible at bottom of First-Person view
+        this.skiL = new THREE.Group();
+        const bodyL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, 1.15), skiMat);
+        const tipL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, 0.22), tipMat);
+        tipL.position.set(0, 0.03, -0.62);
+        tipL.rotation.x = 0.35;
+        this.skiL.add(bodyL, tipL);
+        this.skiL.position.set(-0.22, -1.52, -0.75);
+
+        this.skiR = this.skiL.clone();
+        this.skiR.position.set(0.22, -1.52, -0.75);
+
+        // Snowboard Nose visible at bottom of First-Person view
+        this.boardMesh = new THREE.Group();
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.025, 1.25), new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35 }));
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.025, 0.25), tipMat);
+        nose.position.set(0, 0.04, -0.68);
+        nose.rotation.x = 0.4;
+        this.boardMesh.add(deck, nose);
+        this.boardMesh.position.set(0, -1.52, -0.68);
+        this.boardMesh.rotation.y = 0.35; // Regular stance angle
+
+        this.gearGroup.add(this.skiL, this.skiR, this.boardMesh);
+        this.setStance('walk');
+      },
+
+      setStance(stance) {
+        if (WorldState.player.inVehicleId || WorldState.player.ridingLiftId || WorldState.player.climbingAnchorId) return;
+        WorldState.player.stance = stance;
+        this.skiL.visible = stance === 'ski';
+        this.skiR.visible = stance === 'ski';
+        this.boardMesh.visible = stance === 'board';
+
+        ['walk', 'ski', 'board'].forEach(s => {
+          const btn = document.getElementById('gear-' + s);
+          if (btn) {
+            btn.classList.toggle('bg-sky-600', s === stance);
+            btn.classList.toggle('text-white', s === stance);
+            btn.classList.toggle('text-slate-300', s !== stance);
+          }
+        });
+      },
+
+      update(dt, keys) {
+        const p = WorldState.player;
+        if (p.inVehicleId || p.ridingLiftId || p.climbingAnchorId) return;
+
+        const eyeHeight = 1.72;
+        const groundY = TerrainSystem.getHeightAt(p.pos.x, p.pos.z);
+        const slope = TerrainSystem.getSlopeDataAt(p.pos.x, p.pos.z);
+
+        const forward = new THREE.Vector3(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+        const right = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+
+        if (p.stance === 'walk') {
+          const moveSpeed = keys['ShiftLeft'] ? 9.5 : 5.4;
+          const move = new THREE.Vector3();
+          if (keys['KeyW']) move.add(forward);
+          if (keys['KeyS']) move.sub(forward);
+          if (keys['KeyD']) move.add(right);
+          if (keys['KeyA']) move.sub(right);
+          if (move.lengthSq() > 0) move.normalize().multiplyScalar(moveSpeed);
+
+          p.vel.x = move.x;
+          p.vel.z = move.z;
+
+          if (p.grounded && keys['Space']) {
+            p.vel.y = 6.2;
+            p.grounded = false;
+          }
+        } else {
+          // SKIING & SNOWBOARDING PHYSICS
+          // Gravity component along terrain slope
+          const gravityVec = new THREE.Vector3(0, -18.5, 0);
+          const slopeAccel = gravityVec.clone().projectOnPlane(slope.normal);
+
+          // Snow friction based on groomed corduroy vs deep powder vs weather
+          let baseDrag = slope.groomed > 0.5 ? 0.14 : 0.34;
+          if (WorldState.weather.snowQuality === 'Slush') baseDrag += 0.14;
+          if (keys['ShiftLeft']) baseDrag *= 0.65; // Aerodynamic tuck
+
+          p.vel.x += slopeAccel.x * dt;
+          p.vel.z += slopeAccel.z * dt;
+
+          // Edge carving & steering toward player facing direction
+          const horizVel = new THREE.Vector3(p.vel.x, 0, p.vel.z);
+          const speed = horizVel.length();
+
+          if (keys['KeyW']) {
+            p.vel.x += forward.x * 7.5 * dt;
+            p.vel.z += forward.z * 7.5 * dt;
+          }
+          if (keys['KeyS']) {
+            // Hockey stop / braking edge
+            p.vel.x *= Math.pow(0.08, dt);
+            p.vel.z *= Math.pow(0.08, dt);
+          }
+
+          // Carving alignment: redirect velocity smoothly toward forward vector when grounded
+          if (p.grounded && speed > 0.5) {
+            const carveGrip = p.stance === 'board' ? 3.4 : 2.9;
+            const desiredVel = forward.clone().multiplyScalar(speed);
+            p.vel.x += (desiredVel.x - p.vel.x) * Math.min(1, carveGrip * dt);
+            p.vel.z += (desiredVel.z - p.vel.z) * Math.min(1, carveGrip * dt);
+          }
+
+          // Apply snow drag
+          p.vel.x *= Math.exp(-baseDrag * dt);
+          p.vel.z *= Math.exp(-baseDrag * dt);
+
+          // Jump & Aerial Tricks
+          if (p.grounded && keys['Space']) {
+            p.vel.y = 7.8;
+            p.grounded = false;
+            p.currentAirSpin = 0;
+          }
+          if (!p.grounded) {
+            if (keys['KeyA']) { p.yaw += 3.6 * dt; p.currentAirSpin += 3.6 * dt; }
+            if (keys['KeyD']) { p.yaw -= 3.6 * dt; p.currentAirSpin -= 3.6 * dt; }
+            p.grabbing = !!keys['KeyE'];
+          }
+        }
+
+        // Apply vertical gravity & integrate position
+        p.vel.y -= 18.0 * dt;
+        p.pos.addScaledVector(p.vel, dt);
+
+        // World bounds clamp
+        p.pos.x = Math.max(-198, Math.min(198, p.pos.x));
+        p.pos.z = Math.max(-198, Math.min(198, p.pos.z));
+
+        const newGroundY = TerrainSystem.getHeightAt(p.pos.x, p.pos.z);
+        if (p.pos.y <= newGroundY + eyeHeight) {
+          if (!p.grounded && Math.abs(p.currentAirSpin) > 2.2) {
+            const spins = Math.round(Math.abs(p.currentAirSpin) / (Math.PI));
+            const pts = spins * 180 + (p.grabbing ? 250 : 0);
+            p.trickScore += pts;
+            UI.toast(`🏂 Landed ${spins * 180}°${p.grabbing ? ' + Grab' : ''}! +${pts} pts`);
+          }
+          p.currentAirSpin = 0;
+          p.grabbing = false;
+          p.pos.y = newGroundY + eyeHeight;
+          p.vel.y = 0;
+          p.grounded = true;
+        }
+
+        // Visual pitch/roll feedback on first-person skis/snowboard
+        const carveTilt = (keys['KeyA'] ? 0.14 : 0) + (keys['KeyD'] ? -0.14 : 0);
+        this.gearGroup.rotation.z += (carveTilt - this.gearGroup.rotation.z) * 10 * dt;
+        this.gearGroup.position.y = p.grounded ? 0 : 0.18;
+      }
+    };
+
+    // ============================================================================
+    // 11. MANAGEMENT & ECONOMY SYSTEM
+    // ============================================================================
+    const ManagementSystem = {
+      init() {
+        // Hire initial starter staff
+        this.hireStaff('Lift Operator', 'lift', 12000, false);
+        this.hireStaff('Snowcat Groomer', 'groomer', 15000, false);
+        this.hireStaff('Hospitality Host', 'facility', 10000, false);
+        this.hireStaff('Ski Patrol & Tech', 'maintenance', 14000, false);
+      },
+
+      hireStaff(name, role, dailyWage, notify = true) {
+        const hireFee = dailyWage * 2;
+        if (notify && WorldState.money < hireFee) {
+          UI.toast('Insufficient funds to hire staff');
+          return;
+        }
+        if (notify) WorldState.money -= hireFee;
+        WorldState.staff.push({
+          id: 'stf_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+          name: `${name} #${WorldState.staff.length + 1}`,
+          role,
+          dailyWage,
+          skill: 80 + Math.floor(Math.random() * 20)
+        });
+        if (notify) UI.toast(`Hired ${name} (Wage: ¥${dailyWage.toLocaleString()}/day)`);
+      },
+
+      processDailyFinance() {
+        const guestCount = WorldState.npcs.filter(n => n.type !== 'staff').length;
+        let rev = guestCount * WorldState.ticketPrice;
+        let exp = 0;
+
+        for (const f of WorldState.facilities) {
+          if (!f.operational) continue;
+          const spec = FACILITY_CATALOG[f.type];
+          rev += Math.min(guestCount, spec.capacity) * spec.incomePerGuest * 0.35;
+          exp += spec.upkeep;
+        }
+        for (const s of WorldState.staff) {
+          exp += s.dailyWage;
+        }
+
+        WorldState.dailyRevenue = Math.round(rev);
+        WorldState.dailyExpense = Math.round(exp);
+        WorldState.money += (WorldState.dailyRevenue - WorldState.dailyExpense);
+        UI.toast(`Day ${WorldState.day} Report: +¥${WorldState.dailyRevenue.toLocaleString()} / -¥${WorldState.dailyExpense.toLocaleString()}`);
+      }
+    };
+
+    // ============================================================================
+    // 12. AUTONOMOUS NPC SYSTEM (Skiers, Snowboarders, Tourists, Staff)
+    // ============================================================================
+    const NPCSystem = {
+      group: new THREE.Group(),
+
+      init() {
+        scene.add(this.group);
+        for (let i = 0; i < 24; i++) {
+          const types = ['skier', 'snowboarder', 'tourist', 'staff'];
+          this.spawnNPC(types[i % types.length]);
+        }
+      },
+
+      spawnNPC(type) {
+        const mesh = new THREE.Group();
+        const jacketColors = [0x0284c7, 0xe11d48, 0x16a34a, 0xd97706, 0x7c3aed];
+        const color = type === 'staff' ? 0xf97316 : jacketColors[Math.floor(Math.random() * jacketColors.length)];
+
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.85, 8), new THREE.MeshStandardMaterial({ color }));
+        torso.position.y = 1.05;
+        torso.castShadow = true;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({ color: 0xfde68a }));
+        head.position.y = 1.62;
+        mesh.add(torso, head);
+
+        const startX = (Math.random() - 0.5) * 44;
+        const startZ = type === 'tourist' ? 75 + Math.random() * 25 : -110 + Math.random() * 160;
+        const startY = TerrainSystem.getHeightAt(startX, startZ);
+        mesh.position.set(startX, startY, startZ);
+        this.group.add(mesh);
+
+        WorldState.npcs.push({
+          id: 'npc_' + Math.random(),
+          type,
+          pos: new THREE.Vector3(startX, startY, startZ),
+          target: new THREE.Vector3((Math.random() - 0.5) * 35, 0, 82),
+          speed: type === 'skier' || type === 'snowboarder' ? (7 + Math.random() * 5) : 2.2,
+          mesh
+        });
+      },
+
+      update(dt) {
+        const weatherPenalty = WorldState.weather.type === 'Blizzard' ? 0.45 : 1.0;
+        for (const npc of WorldState.npcs) {
+          const dx = npc.target.x - npc.pos.x;
+          const dz = npc.target.z - npc.pos.z;
+          const dist = Math.hypot(dx, dz);
+
+          if (dist < 3.0) {
+            if (npc.type === 'skier' || npc.type === 'snowboarder') {
+              // Teleport to summit lift unload and ski back down the main slope
+              npc.pos.set((Math.random() - 0.5) * 28, 0, -122);
+              npc.target.set((Math.random() - 0.5) * 36, 0, 78);
+            } else {
+              npc.target.set((Math.random() - 0.5) * 48, 0, 70 + Math.random() * 32);
+            }
+          } else {
+            const step = npc.speed * weatherPenalty * dt;
+            npc.pos.x += (dx / dist) * step;
+            npc.pos.z += (dz / dist) * step;
+            npc.pos.y = TerrainSystem.getHeightAt(npc.pos.x, npc.pos.z);
+            npc.mesh.position.copy(npc.pos);
+            npc.mesh.rotation.y = Math.atan2(dx, dz);
+          }
+        }
+      }
+    };
+
+    // ============================================================================
+    // 13. SAVE / LOAD SYSTEM (LocalStorage + JSON File Export/Import)
+    // ============================================================================
+    const SaveLoadSystem = {
+      STORAGE_KEY: 'ski_resort_life_save_v1',
+
+      serialize() {
+        return JSON.stringify({
+          version: 1,
+          time: WorldState.time,
+          day: WorldState.day,
+          money: WorldState.money,
+          ticketPrice: WorldState.ticketPrice,
+          rentalPrice: WorldState.rentalPrice,
+          weather: WorldState.weather,
+          player: {
+            pos: WorldState.player.pos.toArray(),
+            yaw: WorldState.player.yaw,
+            stance: WorldState.player.stance,
+            trickScore: WorldState.player.trickScore
+          },
+          terrain: {
+            heights: Array.from(TerrainSystem.heights),
+            snowDepth: Array.from(TerrainSystem.snowDepth),
+            groomMap: Array.from(TerrainSystem.groomMap)
+          },
+          facilities: WorldState.facilities.map(f => ({
+            type: f.type, x: f.x, z: f.z, rotY: f.rotY, yOffset: f.yOffset
+          })),
+          trees: WorldState.trees.map(t => ({ x: t.x, z: t.z, type: t.type, scale: t.scale })),
+          staff: WorldState.staff
+        });
+      },
+
+      saveToBrowser() {
+        try {
+          localStorage.setItem(this.STORAGE_KEY, this.serialize());
+          UI.toast('💾 World saved to browser LocalStorage!');
+        } catch (e) {
+          UI.toast('Save failed: ' + e.message);
+        }
+      },
+
+      loadFromBrowser() {
+        const raw = localStorage.getItem(this.STORAGE_KEY);
+        if (!raw) { UI.toast('No saved world found in LocalStorage.'); return; }
+        this.applySerializedData(raw);
+      },
+
+      exportJSON() {
+        const blob = new Blob([this.serialize()], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ski_resort_life_day${WorldState.day}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        UI.toast('Exported world save JSON file');
+      },
+
+      applySerializedData(raw) {
+        try {
+          const data = JSON.parse(raw);
+          WorldState.time = data.time;
+          WorldState.day = data.day;
+          WorldState.money = data.money;
+          WorldState.ticketPrice = data.ticketPrice;
+          WorldState.rentalPrice = data.rentalPrice;
+          Object.assign(WorldState.weather, data.weather);
+          WeatherSystem.setWeather(WorldState.weather.type);
+
+          WorldState.player.pos.fromArray(data.player.pos);
+          WorldState.player.yaw = data.player.yaw;
+          WorldState.player.trickScore = data.player.trickScore || 0;
+          SkiBoardSystem.setStance(data.player.stance || 'walk');
+
+          TerrainSystem.heights.set(data.terrain.heights);
+          TerrainSystem.snowDepth.set(data.terrain.snowDepth);
+          TerrainSystem.groomMap.set(data.terrain.groomMap);
+          TerrainSystem.syncGeometry();
+
+          // Rebuild facilities
+          for (const f of WorldState.facilities) ConstructionSystem.group.remove(f.mesh);
+          WorldState.facilities = [];
+          for (const f of data.facilities) {
+            ConstructionSystem.placeFacility(f.type, f.x, f.z, f.rotY, f.yOffset, true);
+          }
+
+          // Rebuild trees
+          for (const t of WorldState.trees) TerrainSystem.treeGroup.remove(t.mesh);
+          WorldState.trees = [];
+          for (const t of data.trees) {
+            TerrainSystem.addTree(t.x, t.z, t.type, t.scale);
+          }
+
+          WorldState.staff = data.staff || [];
+          UI.toast('✅ World successfully loaded!');
+          UI.closeTablet();
+        } catch (err) {
+          UI.toast('Failed to load save: ' + err.message);
+        }
+      }
+    };
+
+    // ============================================================================
+    // 14. STARTER RESORT WORLD & TERRAIN PARK INITIALIZATION
+    // ============================================================================
+    function buildStarterResort() {
+      // Base Resort Village Facilities
+      ConstructionSystem.placeFacility('hotel', -28, 86, 0.2, 0, true);
+      ConstructionSystem.placeFacility('ryokan', -46, 98, 0.4, 0, true);
+      ConstructionSystem.placeFacility('restaurant', 24, 82, -0.25, 0, true);
+      ConstructionSystem.placeFacility('rental', 12, 95, 0, 0, true);
+      ConstructionSystem.placeFacility('shop', -12, 96, 0, 0, true);
+      ConstructionSystem.placeFacility('parking', 38, 114, 0, 0, true);
+      ConstructionSystem.placeFacility('admin', -28, 110, 0, 0, true);
+      ConstructionSystem.placeFacility('garage', 46, 76, -0.4, 0, true);
+
+      // Chairlift & Panoramic Gondola
+      LiftSystem.createLift({
+        id: 'lift_alpha',
+        name: 'Alpha Quad Chairlift',
+        type: 'chairlift',
+        startX: -16, startZ: 74,
+        endX: -16, endZ: -125,
+        carrierCount: 12
+      });
+
+      LiftSystem.createLift({
+        id: 'gondola_summit',
+        name: 'Summit Express Gondola',
+        type: 'gondola',
+        startX: 28, startZ: 68,
+        endX: 18, endZ: -145,
+        carrierCount: 10
+      });
+
+      // Snowcat & Snowmobile parked outside Maintenance Garage
+      VehicleSystem.spawnVehicle({ id: 'veh_cat1', name: 'PistenSnowcat 600', type: 'snowcat', x: 35, z: 68 });
+      VehicleSystem.spawnVehicle({ id: 'veh_mob1', name: 'AlpineTrail Snowmobile', type: 'snowmobile', x: 42, z: 64 });
+
+      // Dedicated Snowboard & Freestyle Terrain Park (Kickers & Grind Rails at x = -22.. -8, z = -10..35)
+      const parkGroup = new THREE.Group();
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.25 });
+      const snowKickerMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+
+      for (let i = 0; i < 3; i++) {
+        const rz = -5 + i * 18;
+        const rx = -15;
+        const ry = TerrainSystem.getHeightAt(rx, rz);
+
+        // Kicker Jump Wedge
+        const kicker = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.3, 5.0), snowKickerMat);
+        kicker.position.set(rx - 5, ry + 0.4, rz);
+        kicker.rotation.x = 0.22;
+        parkGroup.add(kicker);
+
+        // Box / Tube Grind Rail
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 7.5), railMat);
+        rail.position.set(rx + 4, ry + 0.35, rz);
+        rail.rotation.x = 0.14;
+        parkGroup.add(rail);
+      }
+      scene.add(parkGroup);
+    }
+
+    // ============================================================================
+    // 15. INPUT HANDLING & FIRST-PERSON CAMERA CONTROLS
+    // ============================================================================
+    const keys = {};
+    let pointerLocked = false;
+    let nearbyInteraction = null;
+
+    document.getElementById('enter-world-btn').addEventListener('click', () => {
+      document.getElementById('start-overlay').classList.add('hidden');
+      canvas.requestPointerLock();
+    });
+
+    canvas.addEventListener('click', () => {
+      if (!document.getElementById('tablet-modal').classList.contains('hidden')) return;
+      if (!pointerLocked) {
+        canvas.requestPointerLock();
+        return;
+      }
+      if (ConstructionSystem.triggerPrimaryAction()) return;
+      if (BiathlonSystem.fireShot()) return;
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      pointerLocked = document.pointerLockElement === canvas;
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!pointerLocked) return;
+      const sens = BiathlonSystem.isAiming ? 0.0008 : 0.0021;
+      WorldState.player.yaw -= e.movementX * sens;
+      WorldState.player.pitch = Math.max(-1.42, Math.min(1.42, WorldState.player.pitch - e.movementY * sens));
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 2 && pointerLocked) {
+        BiathlonSystem.setAiming(true);
+      }
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) {
+        BiathlonSystem.setAiming(false);
+      }
+    });
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        UI.toggleTablet('economy');
+      } else if (e.code === 'KeyB') {
+        UI.toggleTablet('build');
+      } else if (e.code === 'Escape') {
+        if (ConstructionSystem.activeMode) ConstructionSystem.exitMode();
+        else if (!document.getElementById('tablet-modal').classList.contains('hidden')) UI.closeTablet();
+      } else if (e.code === 'Digit1') {
+        SkiBoardSystem.setStance('walk');
+      } else if (e.code === 'Digit2') {
+        SkiBoardSystem.setStance('ski');
+      } else if (e.code === 'Digit3') {
+        SkiBoardSystem.setStance('board');
+      } else if (e.code === 'Digit4') {
+        MountaineeringSystem.toggleClimbGear();
+      } else if (e.code === 'Digit5') {
+        BiathlonSystem.toggleRifle();
+      } else if (e.code === 'KeyR' && ConstructionSystem.activeMode === 'facility') {
+        ConstructionSystem.rotationY += Math.PI / 8;
+      } else if (e.code === 'KeyQ' && ConstructionSystem.activeMode) {
+        if (ConstructionSystem.activeMode === 'facility') ConstructionSystem.heightOffset -= 0.5;
+        else ConstructionSystem.brushRadius = Math.max(4, ConstructionSystem.brushRadius - 2);
+      } else if (e.code === 'KeyE' && ConstructionSystem.activeMode) {
+        if (ConstructionSystem.activeMode === 'facility') ConstructionSystem.heightOffset += 0.5;
+        else ConstructionSystem.brushRadius = Math.min(36, ConstructionSystem.brushRadius + 2);
+      } else if (e.code === 'KeyF') {
+        handleContextInteraction();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    function checkNearbyInteractions() {
+      const p = WorldState.player;
+      const prompt = document.getElementById('interact-prompt');
+      nearbyInteraction = null;
+
+      if (p.inVehicleId) {
+        prompt.textContent = 'Press [F] to Exit Vehicle';
+        prompt.classList.remove('hidden');
+        return;
+      }
+      if (p.ridingLiftId) {
+        prompt.textContent = 'Riding Lift to Summit... ([F] Emergency Disembark)';
+        prompt.classList.remove('hidden');
+        return;
+      }
+      if (p.climbingAnchorId) {
+        prompt.textContent = '[W] Ascend Rope • [S] Rappel Down • [F] Unclip';
+        prompt.classList.remove('hidden');
+        return;
+      }
+
+      // Check Vehicles
+      for (const v of WorldState.vehicles) {
+        if (p.pos.distanceTo(v.pos) < 5.5) {
+          nearbyInteraction = { type: 'vehicle', id: v.id };
+          prompt.textContent = `Press [F] to Drive ${v.name}`;
+          prompt.classList.remove('hidden');
+          return;
+        }
+      }
+
+      // Check Lifts
+      for (const l of WorldState.lifts) {
+        if (p.pos.distanceTo(l.start) < 8.5) {
+          nearbyInteraction = { type: 'lift', id: l.id };
+          prompt.textContent = l.broken ? `${l.name} (OUT OF SERVICE — Repair in Tablet)` : `Press [F] to Board ${l.name}`;
+          prompt.classList.remove('hidden');
+          return;
+        }
+      }
+
+      // Check Climbing Anchors
+      for (const r of WorldState.climbingRoutes) {
+        if (p.pos.distanceTo(r.base) < 5.5) {
+          nearbyInteraction = { type: 'climb_up', id: r.id };
+          prompt.textContent = `Press [F] to Clip In & Climb ${r.name}`;
+          prompt.classList.remove('hidden');
+          return;
+        }
+        if (p.pos.distanceTo(r.top) < 5.5) {
+          nearbyInteraction = { type: 'rappel_down', id: r.id };
+          prompt.textContent = `Press [F] to Rappel Down ${r.name}`;
+          prompt.classList.remove('hidden');
+          return;
+        }
+      }
+
+      // Check Biathlon Range Mat
+      if (Math.hypot(p.pos.x - BiathlonSystem.CENTER_X, p.pos.z - (BiathlonSystem.CENTER_Z + 14)) < 5.0) {
+        nearbyInteraction = { type: 'biathlon' };
+        prompt.textContent = 'Press [F] to Start Biathlon Shooting Stage';
+        prompt.classList.remove('hidden');
+        return;
+      }
+
+      prompt.classList.add('hidden');
+    }
+
+    function handleContextInteraction() {
+      const p = WorldState.player;
+      if (p.inVehicleId) { VehicleSystem.exitVehicle(); return; }
+      if (p.ridingLiftId) { p.ridingLiftId = null; UI.toast('Disembarked from lift'); return; }
+      if (p.climbingAnchorId) { p.climbingAnchorId = null; UI.toast('Unclipped from climbing rope'); return; }
+      if (!nearbyInteraction) return;
+
+      if (nearbyInteraction.type === 'vehicle') {
+        VehicleSystem.enterVehicle(nearbyInteraction.id);
+      } else if (nearbyInteraction.type === 'lift') {
+        const l = WorldState.lifts.find(x => x.id === nearbyInteraction.id);
+        if (l && !l.broken) {
+          p.ridingLiftId = l.id;
+          p.liftProgress = 0.02;
+          UI.toast(`Boarded ${l.name}`);
+        }
+      } else if (nearbyInteraction.type === 'climb_up') {
+        MountaineeringSystem.startClimb(nearbyInteraction.id, false);
+      } else if (nearbyInteraction.type === 'rappel_down') {
+        MountaineeringSystem.startClimb(nearbyInteraction.id, true);
+      } else if (nearbyInteraction.type === 'biathlon') {
+        BiathlonSystem.startCompetition();
+      }
+    }
+
+    // ============================================================================
+    // 16. UI MANAGER & FIELD TABLET INTERFACE
+    // ============================================================================
+    const UI = {
+      currentTab: 'economy',
+
+      toast(msg) {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        el.className = 'glass-panel px-3.5 py-2 rounded-xl text-xs font-medium text-white border-l-4 border-sky-400 transition-opacity duration-300';
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 3400);
+      },
+
+      toggleTablet(tab = 'economy') {
+        const modal = document.getElementById('tablet-modal');
+        if (!modal.classList.contains('hidden') && this.currentTab === tab) {
+          this.closeTablet();
+          return;
+        }
+        if (document.pointerLockElement) document.exitPointerLock();
+        modal.classList.remove('hidden');
+        this.switchTab(tab);
+      },
+
+      closeTablet() {
+        document.getElementById('tablet-modal').classList.add('hidden');
+        document.getElementById('start-overlay').classList.add('hidden');
+        canvas.requestPointerLock();
+      },
+
+      switchTab(tab) {
+        this.currentTab = tab;
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+          const active = btn.dataset.tab === tab;
+          btn.classList.toggle('bg-sky-600', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('text-slate-300', !active);
+        });
+        this.renderTabContent();
+      },
+
+      renderTabContent() {
+        const c = document.getElementById('tablet-content');
+        if (this.currentTab === 'economy') {
+          const guestCount = WorldState.npcs.filter(n => n.type !== 'staff').length;
+          c.innerHTML = `
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div class="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-700/60">
+                <div class="text-slate-400">Treasury Balance</div>
+                <div class="text-lg font-bold text-emerald-400 mono mt-1">¥${WorldState.money.toLocaleString()}</div>
+              </div>
+              <div class="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-700/60">
+                <div class="text-slate-400">Active Resort Guests</div>
+                <div class="text-lg font-bold text-sky-300 mono mt-1">${guestCount} Visitors</div>
+              </div>
+              <div class="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-700/60">
+                <div class="text-slate-400">Est. Daily Revenue</div>
+                <div class="text-lg font-bold text-amber-300 mono mt-1">¥${(guestCount * WorldState.ticketPrice + WorldState.facilities.length * 14000).toLocaleString()}</div>
+              </div>
+              <div class="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-700/60">
+                <div class="text-slate-400">Resort Satisfaction</div>
+                <div class="text-lg font-bold text-indigo-300 mono mt-1">${WorldState.satisfaction}%</div>
+              </div>
+            </div>
+
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="font-semibold text-slate-200 block mb-1">Lift Day-Pass Ticket Price: <span class="text-emerald-400 mono">¥${WorldState.ticketPrice.toLocaleString()}</span></label>
+                <input type="range" min="2000" max="12000" step="500" value="${WorldState.ticketPrice}" oninput="WorldState.ticketPrice=Number(this.value); UI.renderTabContent()" class="w-full accent-sky-500">
+              </div>
+              <div>
+                <label class="font-semibold text-slate-200 block mb-1">Ski/Snowboard Rental Price: <span class="text-emerald-400 mono">¥${WorldState.rentalPrice.toLocaleString()}</span></label>
+                <input type="range" min="1500" max="9000" step="300" value="${WorldState.rentalPrice}" oninput="WorldState.rentalPrice=Number(this.value); UI.renderTabContent()" class="w-full accent-sky-500">
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="font-bold text-sm text-white">Constructed Facilities (${WorldState.facilities.length})</h3>
+                <button onclick="ManagementSystem.processDailyFinance(); UI.renderTabContent()" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Settle Daily Accounts</button>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                ${WorldState.facilities.map((f, idx) => `
+                  <div class="bg-slate-900/75 p-3 rounded-xl border border-slate-700/60 flex items-center justify-between">
+                    <div>
+                      <div class="font-bold text-slate-100">${f.name}</div>
+                      <div class="text-[11px] text-slate-400">Upkeep: ¥${FACILITY_CATALOG[f.type].upkeep.toLocaleString()}/day • Status: <span class="${f.operational ? 'text-emerald-400' : 'text-rose-400'}">${f.operational ? 'OPEN' : 'CLOSED'}</span></div>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button onclick="WorldState.facilities[${idx}].operational = !WorldState.facilities[${idx}].operational; UI.renderTabContent()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Toggle</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        } else if (this.currentTab === 'build') {
+          c.innerHTML = `
+            <div>
+              <h3 class="font-bold text-sm text-white mb-2">Real-Time Mountain Terraforming & Snow Sculpting</h3>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button onclick="ConstructionSystem.startTerrainBrush('raise')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-sky-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-sky-300">⛰️ Raise Peak</div>
+                  <div class="text-[11px] text-slate-400">Elevate mountain ridges</div>
+                </button>
+                <button onclick="ConstructionSystem.startTerrainBrush('lower')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-sky-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-sky-300">🕳️ Excavate / Carve</div>
+                  <div class="text-[11px] text-slate-400">Dig halfpipes & bowls</div>
+                </button>
+                <button onclick="ConstructionSystem.startTerrainBrush('flatten')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-sky-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-sky-300">📐 Flatten Terrace</div>
+                  <div class="text-[11px] text-slate-400">Level ground for buildings</div>
+                </button>
+                <button onclick="ConstructionSystem.startTerrainBrush('smooth')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-sky-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-sky-300">〰️ Smooth Slope</div>
+                  <div class="text-[11px] text-slate-400">Grade steep transitions</div>
+                </button>
+                <button onclick="ConstructionSystem.startTerrainBrush('snow_add')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-sky-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-cyan-300">❄️ Add Deep Snow</div>
+                  <div class="text-[11px] text-slate-400">Increase snowpack depth</div>
+                </button>
+                <button onclick="ConstructionSystem.startTerrainBrush('groom')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-sky-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-cyan-300">🚜 Groom Corduroy</div>
+                  <div class="text-[11px] text-slate-400">Fast packed trail surface</div>
+                </button>
+                <button onclick="ConstructionSystem.startTerrainBrush('tree_add')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-emerald-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-emerald-300">🌲 Plant Alpine Tree</div>
+                  <div class="text-[11px] text-slate-400">Add conifer/broadleaf trees</div>
+                </button>
+                <button onclick="ConstructionSystem.startTerrainBrush('tree_remove')" class="p-3 rounded-xl bg-slate-900/90 hover:bg-rose-900/50 border border-slate-700 text-left">
+                  <div class="font-bold text-rose-300">🪓 Clear Trees</div>
+                  <div class="text-[11px] text-slate-400">Cut new glade ski runs</div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <h3 class="font-bold text-sm text-white mb-2">Resort Facility Construction (3D Placement Mode)</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                ${Object.entries(FACILITY_CATALOG).map(([key, spec]) => `
+                  <div class="bg-slate-900/85 p-3.5 rounded-2xl border border-slate-700/70 flex flex-col justify-between">
+                    <div>
+                      <div class="flex items-center justify-between">
+                        <span class="font-bold text-white">${spec.name}</span>
+                        <span class="mono text-emerald-400 font-semibold">¥${(spec.cost / 10000).toFixed(0)}万</span>
+                      </div>
+                      <p class="text-[11px] text-slate-400 mt-1">${spec.desc}</p>
+                    </div>
+                    <button onclick="ConstructionSystem.startBuildFacility('${key}')" class="mt-3 w-full py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold">Place Building</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        } else if (this.currentTab === 'lifts') {
+          c.innerHTML = `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60 space-y-2.5">
+                <h3 class="font-bold text-sm text-white">🚡 Aerial Lifts & Gondolas</h3>
+                ${WorldState.lifts.map(l => `
+                  <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                    <div>
+                      <div class="font-bold text-sky-300">${l.name}</div>
+                      <div class="text-[11px] text-slate-400">Health: ${l.health.toFixed(0)}% • State: ${l.broken ? '<span class="text-rose-400">FAULT</span>' : (l.running ? '<span class="text-emerald-400">RUNNING</span>' : 'STOPPED')}</div>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button onclick="LiftSystem.repairLift('${l.id}'); UI.renderTabContent()" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold">Inspect/Repair</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+
+              <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60 space-y-2.5">
+                <h3 class="font-bold text-sm text-white">🚜 Snow Fleet (Snowcats & Snowmobiles)</h3>
+                ${WorldState.vehicles.map(v => `
+                  <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                    <div>
+                      <div class="font-bold text-amber-300">${v.name}</div>
+                      <div class="text-[11px] text-slate-400">Fuel: ${v.fuel.toFixed(0)}% • Condition: ${v.condition.toFixed(0)}%</div>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button onclick="VehicleSystem.refuelAndService('${v.id}'); UI.renderTabContent()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white">Refuel</button>
+                      <button onclick="UI.closeTablet(); VehicleSystem.enterVehicle('${v.id}')" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Drive</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 class="font-bold text-sm text-white">👷 Resort Staff Roster (${WorldState.staff.length})</h3>
+                <div class="flex gap-1.5">
+                  <button onclick="ManagementSystem.hireStaff('Lift Tech', 'lift', 12000); UI.renderTabContent()" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold">+ Hire Lift Tech</button>
+                  <button onclick="ManagementSystem.hireStaff('Groomer Operator', 'groomer', 15000); UI.renderTabContent()" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold">+ Hire Groomer</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                ${WorldState.staff.map(s => `
+                  <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <div class="font-bold text-slate-100">${s.name}</div>
+                    <div class="text-[11px] text-slate-400">Role: ${s.role.toUpperCase()} • Skill: ${s.skill}%</div>
+                    <div class="text-[11px] text-emerald-400 mono">¥${s.dailyWage.toLocaleString()}/day</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        } else if (this.currentTab === 'weather') {
+          c.innerHTML = `
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60 space-y-4">
+              <h3 class="font-bold text-sm text-white">🌨️ Alpine Meteorological & Snowpack Control</h3>
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                ${['Clear', 'Overcast', 'Snowfall', 'Blizzard', 'Fog'].map(w => `
+                  <button onclick="WeatherSystem.setWeather('${w}'); UI.renderTabContent()" class="p-3 rounded-xl border ${WorldState.weather.type === w ? 'bg-sky-600 border-sky-400 text-white' : 'bg-slate-950/70 border-slate-800 text-slate-300'} font-bold">
+                    ${w}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div class="p-3 rounded-xl bg-slate-950/60"><div class="text-slate-400">Temperature</div><div class="text-base font-bold text-sky-300 mono">${WorldState.weather.tempC}°C</div></div>
+                <div class="p-3 rounded-xl bg-slate-950/60"><div class="text-slate-400">Snow Quality</div><div class="text-base font-bold text-cyan-300">${WorldState.weather.snowQuality}</div></div>
+                <div class="p-3 rounded-xl bg-slate-950/60"><div class="text-slate-400">Base Snowpack</div><div class="text-base font-bold text-white mono">${Math.round(WorldState.weather.snowDepthAvg)} cm</div></div>
+                <div class="p-3 rounded-xl bg-slate-950/60"><div class="text-slate-400">Visibility</div><div class="text-base font-bold text-amber-300 mono">${WorldState.weather.visibility} m</div></div>
+              </div>
+            </div>
+          `;
+        } else if (this.currentTab === 'biathlon') {
+          c.innerHTML = `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60 space-y-3">
+                <h3 class="font-bold text-sm text-white">🎯 East Valley Biathlon Stadium</h3>
+                <p class="text-slate-300">Dedicated cross-country loop & 5-lane knockdown target range separated from public alpine slopes. Account for live wind speed when aiming.</p>
+                <div class="p-3 rounded-xl bg-slate-950/70 flex justify-between mono">
+                  <span>Best Clear Time: ${WorldState.biathlon.bestTime ? WorldState.biathlon.bestTime.toFixed(1) + 's' : '--'}</span>
+                  <span>NPC Benchmark: ${WorldState.biathlon.npcLeaderTime}s</span>
+                </div>
+                <button onclick="BiathlonSystem.startCompetition()" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold">Teleport to Range & Start Timed Stage</button>
+              </div>
+              <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60 space-y-3">
+                <h3 class="font-bold text-sm text-white">🧗 West Crag Mountaineering & Rappelling</h3>
+                <p class="text-slate-300">Equip Crampons, Ice Axe, and Climbing Harness [4], then clip into fixed piton ropes on the West Granite Crag to ascend or rappel safely.</p>
+                <button onclick="UI.closeTablet(); WorldState.player.pos.set(-93, TerrainSystem.getHeightAt(-93, -10)+1.75, -10); MountaineeringSystem.toggleClimbGear();" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold">Travel to West Crag Base Camp</button>
+              </div>
+            </div>
+          `;
+        } else if (this.currentTab === 'system') {
+          c.innerHTML = `
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60 space-y-3">
+              <h3 class="font-bold text-sm text-white">💾 World Save & Load Persistence</h3>
+              <div class="flex flex-wrap gap-2">
+                <button onclick="SaveLoadSystem.saveToBrowser()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">Save to Browser</button>
+                <button onclick="SaveLoadSystem.loadFromBrowser()" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold">Load from Browser</button>
+                <button onclick="SaveLoadSystem.exportJSON()" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold">Export JSON File</button>
+              </div>
+            </div>
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/60">
+              <h3 class="font-bold text-sm text-white mb-2">📦 3D Asset & License Manifest (100% Offline-Safe Procedural / CC0)</h3>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-[11px]">
+                  <thead><tr class="border-b border-slate-700 text-slate-400"><th class="py-1.5">Asset</th><th>Format</th><th>License</th><th>Usage</th></tr></thead>
+                  <tbody>
+                    ${ASSET_MANIFEST.map(a => `<tr class="border-b border-slate-800/80"><td class="py-1.5 font-semibold text-sky-300">${a.name}</td><td>${a.format}</td><td class="text-emerald-400">${a.license}</td><td class="text-slate-300">${a.usage}</td></tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }
+      },
+
+      updateHUD() {
+        const p = WorldState.player;
+        const speedKmh = Math.hypot(p.vel.x, p.vel.z) * 3.6;
+        const elev = Math.round(1150 + p.pos.y * 4.5);
+        const slope = TerrainSystem.getSlopeDataAt(p.pos.x, p.pos.z);
+
+        document.getElementById('hud-money').textContent = '¥' + Math.round(WorldState.money).toLocaleString();
+        const guests = WorldState.npcs.filter(n => n.type !== 'staff').length;
+        document.getElementById('hud-guests').textContent = `${guests} / ${WorldState.staff.length}`;
+
+        const hh = String(Math.floor(WorldState.time)).padStart(2, '0');
+        const mm = String(Math.floor((WorldState.time % 1) * 60)).padStart(2, '0');
+        document.getElementById('hud-weather').textContent = `${hh}:${mm} • ${WorldState.weather.type} (${WorldState.weather.tempC}°C)`;
+        document.getElementById('hud-snow').textContent = `${slope.groomed > 0.5 ? 'Groomed Corduroy' : WorldState.weather.snowQuality} • ${Math.round(WorldState.weather.snowDepthAvg)}cm`;
+
+        let stanceLabel = p.stance.toUpperCase();
+        if (p.inVehicleId) stanceLabel = 'DRIVING';
+        else if (p.ridingLiftId) stanceLabel = 'CHAIRLIFT';
+        else if (p.climbingAnchorId) stanceLabel = 'CLIMBING';
+
+        document.getElementById('hud-stance').textContent = stanceLabel;
+        document.getElementById('hud-speed').textContent = `${speedKmh.toFixed(1)} km/h`;
+        document.getElementById('hud-elev').textContent = `${elev}m • ${Math.round(slope.angleDeg)}°`;
+        document.getElementById('hud-trick').textContent = BiathlonSystem.activeRun
+          ? `BIATHLON: ${WorldState.biathlon.timer.toFixed(1)}s`
+          : `${Math.round(p.stamina)}% • ${p.trickScore} pts`;
+      }
+    };
+
+    // ============================================================================
+    // 17. MAIN SIMULATION & RENDER LOOP
+    // ============================================================================
+    TerrainSystem.init();
+    WeatherSystem.init();
+    ConstructionSystem.init();
+    LiftSystem.init();
+    VehicleSystem.init();
+    MountaineeringSystem.init();
+    BiathlonSystem.init();
+    SkiBoardSystem.init();
+    ManagementSystem.init();
+    NPCSystem.init();
+    buildStarterResort();
+
+    // Place player on gentle snow at Base Lodge facing the mountain
+    WorldState.player.pos.set(0, TerrainSystem.getHeightAt(0, 74) + 1.72, 74);
+    WorldState.player.yaw = 0;
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      WeatherSystem.update(dt);
+      SkiBoardSystem.update(dt, keys);
+      LiftSystem.update(dt);
+      VehicleSystem.update(dt, keys);
+      MountaineeringSystem.update(dt, keys);
+      BiathlonSystem.update(dt);
+      NPCSystem.update(dt);
+      ConstructionSystem.update();
+      checkNearbyInteractions();
+
+      // Update First-Person Camera Transform
+      camera.position.copy(WorldState.player.pos);
+      const euler = new THREE.Euler(WorldState.player.pitch, WorldState.player.yaw, 0, 'YXZ');
+      camera.quaternion.setFromEuler(euler);
+
+      UI.updateHUD();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
